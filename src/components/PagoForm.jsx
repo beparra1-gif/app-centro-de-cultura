@@ -154,8 +154,8 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
     // Mismo criterio que Tesorería: apoderado, correo o grupo_familiar.
     return [jugadorElegido, ...hermanosDe(jugadorElegido, jugadores)];
   }, [jugadorElegido, jugadores]);
-  const cuotaDeportistaDelMes = (mesNum) => {
-    if (!jugadorElegido) return valorMensualidad;
+  const cuotaDeportistaDelMes = (mesNum, jugador = jugadorElegido) => {
+    if (!jugador) return valorMensualidad;
     const esSocioFamilia = Boolean(apoderadoAsignado?.es_socio) || familiaElegida.some((j) => Boolean(j.apoderado_socio));
     const { cuotaReferencial } = calcularCuotaDeportistasFamilia({
       pupilosFamilia: familiaElegida,
@@ -163,7 +163,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
       montoAcordado: Number(apoderadoAsignado?.monto_mensual_override || 0),
       mes: mesNum,
     });
-    return obtenerCuotaJugador(jugadorElegido, cuotaReferencial, mesNum);
+    return obtenerCuotaJugador(jugador, cuotaReferencial, mesNum);
   };
   const cuotaSugeridaDelMes = (mesNum) => (
     modoPago === 'socio' ? obtenerCuotaSocioSugeridaDelMes(mesNum, cuentaSocioElegida) : cuotaDeportistaDelMes(mesNum)
@@ -207,6 +207,35 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
     return resumen && resumen.parcial ? resumen.faltante : cuotaSugeridaDelMes(mesNum);
   };
 
+  // Hermanos y cuota de socio del apoderado que se pueden registrar en el
+  // MISMO pago (mismos meses, mismo comprobante): antes había que repetir el
+  // formulario deportista por deportista. Cada uno se paga por lo que le
+  // falta en cada mes; un mes que ya tiene completo se omite.
+  const [extrasIncluidos, setExtrasIncluidos] = useState([]);
+  const resumenMesExtra = (opcion, mesNum) => resumirAbonosMes((pagosExistentes || []).flatMap((p) => {
+    if (esPagoMatricula(p) || !opcion.filtro(p)) return [];
+    const meses = expandirMesesDePago(p.meses_correspondientes, anioSeleccionado);
+    return meses.includes(mesNum) ? [{ estado: p.estado_pago, monto: (Number(p.monto_total_pagado) || 0) / Math.max(1, meses.length) }] : [];
+  }), opcion.cuota(mesNum));
+  const nombreDe = (x = {}) => `${x.nombres || ''} ${x.apellido_paterno || ''}`.trim() || x.rut_jugador || x.rut || '';
+  const opcionesExtra = (!pago?.id && modoPago === 'deportista' && formData.concepto_pago === 'Mensualidad' && jugadorElegido) ? [
+    ...familiaElegida.slice(1).map((h) => ({
+      clave: `dep-${h.rut_jugador}`,
+      nombre: `Mensualidad de ${nombreDe(h)}`,
+      filtro: (p) => !esPagoCuotaSocio(p) && normalizarRutPago(p.rut_jugador || p.rut_pagos) === normalizarRutPago(h.rut_jugador),
+      cuota: (mesNum) => cuotaDeportistaDelMes(mesNum, h),
+      datos: { rut_jugador: h.rut_jugador, concepto_pago: 'Mensualidad', correo_apoderado: h.correo_apoderado || formData.correo_apoderado },
+    })),
+    ...(apoderadoAsignado?.es_socio ? [{
+      clave: `socio-${apoderadoAsignado.rut}`,
+      nombre: `Cuota de socio de ${nombreDe(apoderadoAsignado)}`,
+      filtro: (p) => esPagoCuotaSocio(p) && normalizarRutPago(p.rut_pagos) === normalizarRutPago(apoderadoAsignado.rut),
+      cuota: (mesNum) => obtenerCuotaSocioSugeridaDelMes(mesNum, apoderadoAsignado),
+      // La cuota de socio es de la cuenta, no de un hijo: sin rut_jugador.
+      datos: { rut_jugador: null, concepto_pago: 'Mensualidad Socio', correo_apoderado: apoderadoAsignado.correo || formData.correo_apoderado },
+    }] : []),
+  ] : [];
+
   // La app refresca jugadores/cuentas cada pocos segundos: la selección de
   // meses solo se reinicia cuando cambia de verdad el deportista o el socio.
   const rutJugadorPrevio = useRef(formData.rut_jugador);
@@ -248,6 +277,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
           setFormData(prev => ({ ...prev, concepto_pago: 'Mensualidad' }));
           setMesesSeleccionados([]);
           setMontosPorMes({});
+          setExtrasIncluidos([]);
         }
       }
     }
@@ -318,8 +348,14 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   // Pago manual nuevo (super admin): se elige el modo en vez de tipear cada mes.
   const usaModosRegistro = autoAprobar && !pago?.id && !condonar;
   const ordenMeses = [...mesesSeleccionados].sort((a, b) => a - b);
+  const itemsExtra = opcionesExtra.filter((o) => extrasIncluidos.includes(o.clave)).flatMap((o) => ordenMeses
+    .map((idx) => ({ clave: `${o.clave}|${idx}`, idx, opcion: o, faltante: resumenMesExtra(o, idx + 1).faltante }))
+    .filter((item) => item.faltante > 0));
+  // Orden del abono: mes más antiguo primero; dentro del mes, el deportista elegido y luego los extras.
+  const itemsReparto = [...ordenMeses.map((idx) => ({ clave: idx, idx, faltante: montoSugeridoMes(idx + 1) })), ...itemsExtra]
+    .sort((a, b) => a.idx - b.idx);
   const repartoMonto = modoRegistro === 'monto'
-    ? new Map(asignarAbonoEnOrden(Number(montoPagadoTotal) || 0, ordenMeses.map((idx) => ({ clave: idx, faltante: montoSugeridoMes(idx + 1) }))).map((a) => [a.clave, a.monto]))
+    ? new Map(asignarAbonoEnOrden(Number(montoPagadoTotal) || 0, itemsReparto).map((a) => [a.clave, a.monto]))
     : new Map();
   // Lo que sobra de un monto mayor a lo adeudado queda en el último mes.
   const totalAsignado = [...repartoMonto.values()].reduce((s, v) => s + v, 0);
@@ -329,7 +365,12 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
     const base = repartoMonto.get(idx) || 0;
     return idx === ordenMeses[ordenMeses.length - 1] ? base + sobrante : base;
   };
-  const totalSegunModo = ordenMeses.reduce((s, idx) => s + montoSegunModo(idx), 0);
+  const montoExtra = (item) => {
+    if (condonar) return 0;
+    return usaModosRegistro && modoRegistro === 'monto' ? (repartoMonto.get(item.clave) || 0) : item.faltante;
+  };
+  const totalExtras = itemsExtra.reduce((s, item) => s + montoExtra(item), 0);
+  const totalSegunModo = ordenMeses.reduce((s, idx) => s + montoSegunModo(idx), 0) + totalExtras;
 
   const handleArchivoChange = (e) => {
     const file = e.target.files?.[0];
@@ -389,6 +430,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
         if (!comprobanteUrlFinal) throw new Error('No se pudo subir el comprobante. Intenta de nuevo.');
       }
 
+      const sinEtiqueta = (d) => Object.fromEntries(Object.entries(d).filter(([k]) => k !== 'etiqueta'));
       let mensajeFinal = '';
       // Pagos nuevos de este registro, para poder ofrecer "Deshacer".
       const idsCreados = [];
@@ -417,13 +459,28 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
           monto_total_pagado: condonar ? 0 : (usaModosRegistro ? montoSegunModo(idx) : Number(mesesSeleccionados.length === 1 ? formData.monto_total_pagado : montosPorMes[idx])),
           comprobante_url: comprobanteUrlFinal,
           notas_tesoreria: notaCondonacion || formData.notas_tesoreria,
+          etiqueta: `${MESES[idx]} ${anioSeleccionado}`,
         }));
+        itemsExtra.forEach((item) => {
+          const monto = montoExtra(item);
+          if (!condonar && monto <= 0) return; // $0 = mes eximido: solo al condonar
+          pagosACrear.push({
+            ...item.opcion.datos,
+            rut_pagos: rutPagosResuelto,
+            cantidad_meses_pagados: 1,
+            meses_correspondientes: `${MESES[item.idx]} ${anioSeleccionado}`,
+            monto_total_pagado: monto,
+            comprobante_url: comprobanteUrlFinal,
+            notas_tesoreria: notaCondonacion || formData.notas_tesoreria,
+            etiqueta: `${MESES[item.idx]} ${anioSeleccionado} (${item.opcion.nombre})`,
+          });
+        });
 
         if (autoAprobar) {
           // Pago manual del superadmin: se salta la bandeja de validación, así
           // que pide confirmación explícita antes de dejarlo marcado como pagado.
           const totalConfirmar = pagosACrear.reduce((acc, p) => acc + p.monto_total_pagado, 0);
-          const listaMeses = pagosACrear.map((p) => p.meses_correspondientes).join(', ');
+          const listaMeses = pagosACrear.map((p) => p.etiqueta).join(', ');
           const confirmado = await confirmAction({
             title: condonar ? 'Confirmar condonación' : 'Confirmar pago manual',
             message: condonar
@@ -436,7 +493,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
             return;
           }
           for (const datosGuardar of pagosACrear) {
-            const nuevoPago = await api.pagosMensualidadesAPI.create(datosGuardar);
+            const nuevoPago = await api.pagosMensualidadesAPI.create(sinEtiqueta(datosGuardar));
             if (nuevoPago?.id) {
               idsCreados.push(nuevoPago.id);
               await api.pagosMensualidadesAPI.validar(nuevoPago.id, 'aprobado');
@@ -447,7 +504,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
             : (pagosACrear.length > 1 ? `Cargo de pago listo: ${pagosACrear.length} meses registrados y confirmados.` : 'Cargo de pago listo: pago registrado y confirmado.');
         } else {
           for (const datosGuardar of pagosACrear) {
-            const nuevoPago = await api.pagosMensualidadesAPI.create(datosGuardar);
+            const nuevoPago = await api.pagosMensualidadesAPI.create(sinEtiqueta(datosGuardar));
             if (nuevoPago?.id) idsCreados.push(nuevoPago.id);
           }
           mensajeFinal = pagosACrear.length > 1 ? `${pagosACrear.length} meses creados exitosamente` : 'Pago creado exitosamente';
@@ -681,6 +738,33 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
                       : `Paga: ${`${apoderadoAsignado.nombres || ''} ${apoderadoAsignado.apellido_paterno || ''}`.trim() || 'Sin nombre'}${apoderadoAsignado.correo ? ` (${apoderadoAsignado.correo})` : ''}`}
                   </div>
                 )}
+              </div>
+            )}
+
+            {opcionesExtra.length > 0 && (
+              <div style={{ marginTop: '10px' }} role="group" aria-label="Pagar también en este registro">
+                <div style={{ fontWeight: '600', fontSize: '13px', marginBottom: '6px' }}>¿Pagar también en este mismo registro?</div>
+                {opcionesExtra.map((o) => {
+                  const subtotal = itemsExtra.filter((item) => item.opcion.clave === o.clave).reduce((s, item) => s + montoExtra(item), 0);
+                  const incluido = extrasIncluidos.includes(o.clave);
+                  return (
+                    <label key={o.clave} className="pf-condonar" style={{ marginBottom: '6px' }}>
+                      <input
+                        type="checkbox"
+                        checked={incluido}
+                        onChange={(e) => setExtrasIncluidos((prev) => (e.target.checked ? [...prev, o.clave] : prev.filter((c) => c !== o.clave)))}
+                      />
+                      <span>
+                        <strong>{o.nombre}</strong>
+                        <small>
+                          {incluido && mesesSeleccionados.length > 0
+                            ? `Mismos meses: $${subtotal.toLocaleString('es-CL')}${subtotal === 0 && !condonar ? ' (ya pagados)' : ''}`
+                            : 'Se registran los mismos meses que marques abajo, cada uno con su cuota.'}
+                        </small>
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1036,6 +1120,15 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
                     <li key={idx}>
                       <span>{MESES[idx]} {anioSeleccionado}</span>
                       <span>{monto > 0 ? `$${monto.toLocaleString('es-CL')}` : '—'}{monto > 0 && monto < cuota ? ` (faltan $${(cuota - monto).toLocaleString('es-CL')})` : ''}</span>
+                    </li>
+                  );
+                })}
+                {itemsExtra.map((item) => {
+                  const monto = montoExtra(item);
+                  return (
+                    <li key={item.clave}>
+                      <span>{MESES[item.idx]} · {item.opcion.nombre}</span>
+                      <span>{monto > 0 ? `$${monto.toLocaleString('es-CL')}` : '—'}{monto > 0 && monto < item.faltante ? ` (faltan $${(item.faltante - monto).toLocaleString('es-CL')})` : ''}</span>
                     </li>
                   );
                 })}

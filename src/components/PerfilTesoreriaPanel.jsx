@@ -570,6 +570,21 @@ function PerfilTesoreriaPanel({
     }
   };
 
+  // Un toque marca todos los meses adeudados de cada deportista y de la(s)
+  // cuota(s) de socio: un solo total y un solo comprobante.
+  const marcarTodoAdeudado = () => {
+    const adeudados = (resumenDe) => mesesBase.map((_, i) => i + 1).filter((m) => ['pendiente', 'parcial'].includes(resumenDe(m).estado));
+    setMesesSocioSeleccionados(esSocio ? adeudados(resumenMesSocio) : []);
+    setMesesOtrosSocios(Object.fromEntries(otrosSocios.map((c) => [c.rut, adeudados((m) => resumenMesOtroSocio(c, m))])));
+    setMesesSeleccionados(Object.fromEntries(pupilosActivos.map((p) => [p.rut, adeudados((m) => resumenMesPupilo(p, m))])));
+    setTipoPago('completo');
+    const hayAlgo = (esSocio && adeudados(resumenMesSocio).length > 0) || pupilosActivos.some((p) => adeudados((m) => resumenMesPupilo(p, m)).length > 0)
+      || otrosSocios.some((c) => adeudados((m) => resumenMesOtroSocio(c, m)).length > 0);
+    showToast(hayAlgo
+      ? { message: 'Listo: marcamos todo lo adeudado. Revisa el total y adjunta un solo comprobante.', type: 'success' }
+      : { message: 'No tienes meses adeudados. Puedes adelantar meses tocándolos.', type: 'info' });
+  };
+
   const toggleMesSocio = (idMes, estado) => toggleMesEnLista(idMes, estado, mesesSocioSeleccionados, setMesesSocioSeleccionados);
   const toggleMesOtroSocio = (rut, idMes, estado) => toggleMesEnLista(idMes, estado, mesesOtrosSocios[rut] || [],
     (lista) => setMesesOtrosSocios((prev) => ({ ...prev, [rut]: lista })));
@@ -910,6 +925,12 @@ function PerfilTesoreriaPanel({
         <li><b>Revisa</b> el total a transferir.</li>
         <li><b>Adjunta</b> el comprobante: Tesorería lo valida y el mes queda en verde.</li>
       </ol>
+
+      {!comprobanteSubido && (
+        <button type="button" className="btn-pago-cta" style={{ width: '100%', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }} onClick={marcarTodoAdeudado}>
+          <Check size={18} /> Pagar todo lo adeudado junto{pupilosActivos.length > 1 || esSocio || otrosSocios.length > 0 ? ' (todos los deportistas y cuota de socio)' : ''}
+        </button>
+      )}
 
       <div style={{ display: 'flex', gap: '10px', marginBottom: '15px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <button
