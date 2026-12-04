@@ -1645,6 +1645,14 @@ export const staffAPI = {
 
 // ========== TORNEOS (FASE 3) ==========
 
+// Página pública "Conócenos": la lee cualquiera, la edita el super admin.
+export const conocenosAPI = {
+  get: async () => handleResponse(await apiFetch(`${API_BASE_URL}/conocenos`)),
+  update: async (datos) => handleResponse(await apiFetch(`${API_BASE_URL}/conocenos`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+  })),
+};
+
 export const torneosAPI = {
   getAll: async () => {
     const response = await apiFetch(`${API_BASE_URL}/torneos`);
@@ -1693,6 +1701,76 @@ export const torneosAPI = {
     },
     remove: async (idTorneo, idEquipo) => {
       const response = await apiFetch(`${API_BASE_URL}/torneos/${idTorneo}/equipos/${idEquipo}`, { method: 'DELETE' });
+      return handleResponse(response);
+    },
+    update: async (idTorneo, idEquipo, datos) => {
+      const response = await apiFetch(`${API_BASE_URL}/torneos/${idTorneo}/equipos/${idEquipo}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(datos)
+      });
+      return handleResponse(response);
+    },
+  },
+  muro: async (id) => {
+    const response = await apiFetch(`${API_BASE_URL}/torneos/${id}/muro`);
+    return handleResponse(response);
+  },
+  importarFixture: async (id, partidos, reemplazar) => {
+    const response = await apiFetch(`${API_BASE_URL}/torneos/${id}/importar-fixture`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partidos, reemplazar })
+    });
+    return handleResponse(response);
+  },
+  // Sesión de participante (club + RUT): token propio del torneo, aparte del login del club.
+  acceso: async (id, club, rut) => {
+    const response = await apiFetch(`${API_BASE_URL}/torneos/${id}/acceso`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ club, rut }),
+    });
+    return handleResponse(response);
+  },
+  conSesion: (tokenTorneo) => {
+    const h = (extra = {}) => ({ ...extra, ...(tokenTorneo ? { 'X-Torneo-Token': `Bearer ${tokenTorneo}` } : {}) });
+    const json = (method, url, body) => apiFetch(url, { method, headers: h({ 'Content-Type': 'application/json' }), body: body === undefined ? undefined : JSON.stringify(body) }).then(handleResponse);
+    return {
+      miEquipo: (id) => json('GET', `${API_BASE_URL}/torneos/${id}/mi-equipo`),
+      guardarEnMiEquipo: (id, idEquipo, datos) => json('POST', `${API_BASE_URL}/torneos/${id}/mi-equipo/${idEquipo}`, datos),
+      quitarDeMiEquipo: (id, idEquipo, idPart) => json('DELETE', `${API_BASE_URL}/torneos/${id}/mi-equipo/${idEquipo}/${idPart}`),
+      votacion: (id) => json('GET', `${API_BASE_URL}/torneos/${id}/votacion`),
+      votar: (id, categoria, votos) => json('POST', `${API_BASE_URL}/torneos/${id}/votacion`, { categoria, votos }),
+      mvpPartido: (id, idPartido) => json('GET', `${API_BASE_URL}/torneos/${id}/partidos/${idPartido}/mvp`),
+      votarMvpPartido: (id, idPartido, idParticipante) => json('POST', `${API_BASE_URL}/torneos/${id}/partidos/${idPartido}/mvp`, { id_participante: idParticipante }),
+      rankingPronosticos: (id) => json('GET', `${API_BASE_URL}/torneos/${id}/ranking-pronosticos`),
+      pronosticar: (id, idPartido, lado, dispositivo) => json('POST', `${API_BASE_URL}/torneos/${id}/partidos/${idPartido}/pronostico`, { lado, dispositivo }),
+    };
+  },
+  participantes: {
+    getAll: async (id) => handleResponse(await apiFetch(`${API_BASE_URL}/torneos/${id}/participantes`)),
+    importar: async (id, filas, reemplazar) => handleResponse(await apiFetch(`${API_BASE_URL}/torneos/${id}/importar-participantes`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filas, reemplazar }),
+    })),
+    remove: async (id, idPart) => handleResponse(await apiFetch(`${API_BASE_URL}/torneos/${id}/participantes/${idPart}`, { method: 'DELETE' })),
+  },
+  avisos: {
+    create: async (id, texto, importante) => handleResponse(await apiFetch(`${API_BASE_URL}/torneos/${id}/avisos`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto, importante }),
+    })),
+    remove: async (id, idAviso) => handleResponse(await apiFetch(`${API_BASE_URL}/torneos/${id}/avisos/${idAviso}`, { method: 'DELETE' })),
+  },
+  resultadosVotacion: async (id) => handleResponse(await apiFetch(`${API_BASE_URL}/torneos/${id}/votacion/resultados`)),
+  fotos: {
+    create: async (idTorneo, datos) => {
+      const response = await apiFetch(`${API_BASE_URL}/torneos/${idTorneo}/fotos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(datos)
+      });
+      return handleResponse(response);
+    },
+    remove: async (idTorneo, idFoto) => {
+      const response = await apiFetch(`${API_BASE_URL}/torneos/${idTorneo}/fotos/${idFoto}`, { method: 'DELETE' });
       return handleResponse(response);
     },
   },

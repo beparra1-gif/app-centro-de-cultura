@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bell, ChevronLeft, Eye, EyeOff, Lock, QrCode, Trophy, User } from 'lucide-react';
+import { Bell, ChevronLeft, ExternalLink, Eye, EyeOff, Lock, Mail, MapPin, MessageCircle, Trophy, User, Users } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import LogoAvatar from './LogoAvatar';
-import LogoPicker from './LogoPicker';
-import ResultadosCards from './ResultadosCards';
+import { absolutizarLogoUrl } from '../utils/logoResolver';
+import { DATOS_CLUB } from '../legal/avisoPrivacidad';
+import { estiloTema, temaDeEquipo } from '../utils/coloresEquipo';
+
 import { esUrlImagen, esUrlYoutube, esUrlVimeo, esUrlVideoInterno, obtenerIdYoutube, obtenerIdVimeo } from '../utils/contenidoMultimedia';
 
 // Misma lógica que ContenidoComunicacion en ComunicacionesPanel.jsx: el muro
@@ -54,135 +56,6 @@ function ContenidoComunicacion({ texto }) {
   }
 
   return <p className="ios-rrss-body">{valor}</p>;
-}
-
-// Vista pública de solo lectura de Torneos: mismos endpoints que TorneosPanel
-// (ya son públicos, GET /api/torneos y /api/torneos/:id/tabla-posiciones no
-// piden sesión), pero sin el botón de crear torneo — acá solo se consulta.
-function TablaPosicionesPublica() {
-  const [torneos, setTorneos] = useState([]);
-  const [cargandoTorneos, setCargandoTorneos] = useState(true);
-  const [torneoSeleccionadoId, setTorneoSeleccionadoId] = useState(null);
-  const [tabla, setTabla] = useState(null);
-  const [cargandoTabla, setCargandoTabla] = useState(false);
-
-  useEffect(() => {
-    let cancelado = false;
-    api.torneosAPI.getAll()
-      .then((datos) => { if (!cancelado) setTorneos(Array.isArray(datos) ? datos : []); })
-      .catch(() => { if (!cancelado) setTorneos([]); })
-      .finally(() => { if (!cancelado) setCargandoTorneos(false); });
-    return () => { cancelado = true; };
-  }, []);
-
-  const seleccionarTorneo = async (idTorneo) => {
-    if (torneoSeleccionadoId === idTorneo) {
-      setTorneoSeleccionadoId(null);
-      setTabla(null);
-      return;
-    }
-    setTorneoSeleccionadoId(idTorneo);
-    setCargandoTabla(true);
-    try {
-      const datos = await api.torneosAPI.tablaPosiciones(idTorneo);
-      setTabla(datos);
-    } catch {
-      setTabla(null);
-    } finally {
-      setCargandoTabla(false);
-    }
-  };
-
-  if (cargandoTorneos) return <p style={{ fontSize: '13px', color: 'var(--texto-secundario)' }}>Cargando torneos...</p>;
-
-  if (torneos.length === 0) {
-    return (
-      <div className="card" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 12px 28px rgba(15,23,42,0.06)' }}>
-        <p style={{ margin: 0, fontSize: '13px', color: 'var(--texto-secundario)' }}>Todavía no hay torneos publicados.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      {torneos.map((t) => {
-        const abierto = torneoSeleccionadoId === t.id_torneo;
-        return (
-          <div key={t.id_torneo} className="card" style={{ borderRadius: 'var(--radius-lg)', padding: 0, overflow: 'hidden', boxShadow: '0 12px 28px rgba(15,23,42,0.06)' }}>
-            <button
-              type="button"
-              onClick={() => seleccionarTorneo(t.id_torneo)}
-              style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '14px 16px', background: abierto ? 'rgba(0,122,255,0.06)' : 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}
-            >
-              <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Trophy size={18} color="var(--azul-electrico)" strokeWidth={1.5} />
-                <span>
-                  <strong style={{ display: 'block', fontSize: '14px' }}>{t.nombre_torneo}</strong>
-                  <span style={{ fontSize: '11px', color: 'var(--texto-secundario)', fontWeight: '700' }}>
-                    {t.rama || 'General'} · {t.categoria || 'General'}
-                  </span>
-                </span>
-              </span>
-            </button>
-
-            {abierto && (
-              <div style={{ padding: '4px 16px 16px 16px' }}>
-                {cargandoTabla && <p style={{ fontSize: '13px', color: 'var(--texto-secundario)' }}>Cargando tabla de posiciones...</p>}
-                {!cargandoTabla && tabla && tabla.posiciones.length === 0 && (
-                  <p style={{ fontSize: '13px', color: 'var(--texto-secundario)', fontStyle: 'italic' }}>Todavía no hay partidos finalizados en este torneo.</p>
-                )}
-                {!cargandoTabla && tabla && tabla.posiciones.length > 0 && (
-                  <div style={{ overflowX: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ textAlign: 'left', borderBottom: '2px solid var(--borde-suave)' }}>
-                          <th style={{ padding: '6px 8px' }}>#</th>
-                          <th style={{ padding: '6px 8px' }}>Equipo</th>
-                          <th style={{ padding: '6px 8px', textAlign: 'center' }}>PJ</th>
-                          <th style={{ padding: '6px 8px', textAlign: 'center' }}>PG</th>
-                          <th style={{ padding: '6px 8px', textAlign: 'center' }}>PP</th>
-                          <th style={{ padding: '6px 8px', textAlign: 'center' }}>DIF</th>
-                          <th style={{ padding: '6px 8px', textAlign: 'center' }}>%</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tabla.posiciones.map((fila) => (
-                          <tr key={fila.nombre} style={{ borderBottom: '1px solid var(--borde-suave)' }}>
-                            <td style={{ padding: '6px 8px', fontWeight: '900', color: 'var(--azul-electrico)' }}>{fila.posicion}</td>
-                            <td style={{ padding: '6px 8px', fontWeight: '800' }}>{fila.nombre}</td>
-                            <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pj}</td>
-                            <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pg}</td>
-                            <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pp}</td>
-                            <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.dif > 0 ? `+${fila.dif}` : fila.dif}</td>
-                            <td style={{ padding: '6px 8px', textAlign: 'center' }}>{Math.round(fila.pct * 100)}%</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                {!cargandoTabla && tabla && tabla.partidosPendientes?.length > 0 && (
-                  <>
-                    <h5 style={{ margin: '16px 0 8px 0', fontSize: '13px' }}>Próximos partidos</h5>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      {tabla.partidosPendientes.map((p) => (
-                        <div key={p.id_partido} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', border: '1px dashed var(--borde-suave)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', fontSize: '12px' }}>
-                          <span>{p.equipo_local} vs {p.equipo_visitante}</span>
-                          <span style={{ color: 'var(--texto-secundario)', fontWeight: '700' }}>
-                            {p.fecha_hora ? new Date(p.fecha_hora).toLocaleDateString('es-CL') : 'Sin fecha'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 // Primer ingreso / "Olvidé mi contraseña": código de 6 dígitos al correo
@@ -352,6 +225,80 @@ function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, o
   );
 }
 
+const REDES_CONOCENOS = [['instagram', 'Instagram'], ['facebook', 'Facebook'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['web', 'Sitio web']];
+
+// Página Conócenos: la arma el super admin desde el Panel; solo se muestra lo que tiene contenido.
+function ConocenosPublico({ abrirContactoWhatsApp }) {
+  const [d, setD] = useState(null);
+  useEffect(() => { api.conocenosAPI.get().then(setD).catch(() => setD({})); }, []);
+  if (!d) return <p className="text-muted text-center mt-20">Cargando...</p>;
+  const wa = String(d.whatsapp || '').replace(/\D/g, '');
+  const redes = REDES_CONOCENOS.filter(([k]) => d.redes?.[k]);
+  const parrafos = (texto) => String(texto).split(/\n{2,}/).map((t, i) => <p key={i} className="conocenos-texto">{t}</p>);
+  return (
+    <div className="fade-in">
+      <h3 className="section-title mt-20">Conócenos</h3>
+      <div className="card mb-15" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 12px 28px rgba(15,23,42,0.06)', textAlign: 'center' }}>
+        <LogoAvatar nombre="Centro de Cultura Física" logoUrl="/logos/club-logo.png" tipo="club" size={72} borderRadius="999px" style={{ display: 'flex', margin: '0 auto 10px' }} />
+        <h4 style={{ margin: '0 0 6px', fontSize: '18px', fontWeight: 900 }}>{DATOS_CLUB.nombre}</h4>
+        {d.descripcion && <p style={{ margin: '0 0 12px', fontSize: '14px', color: 'var(--texto-secundario)', lineHeight: 1.5 }}>{d.descripcion}</p>}
+        <button className="btn-electric mt-15" onClick={abrirContactoWhatsApp}><MessageCircle size={16} /> Escríbenos por WhatsApp</button>
+      </div>
+
+      {d.historia && <div className="card mb-15 conocenos-card"><h4>Nuestra historia</h4>{parrafos(d.historia)}</div>}
+
+      {d.fotos?.length > 0 && (
+        <div className="card mb-15 conocenos-card">
+          <h4>Fotos</h4>
+          <div className="conocenos-fotos">
+            {d.fotos.map((f) => (
+              <figure key={f.url}>
+                <img src={absolutizarLogoUrl(f.url)} alt={f.titulo || 'Foto del club'} loading="lazy" />
+                {f.titulo && <figcaption>{f.titulo}</figcaption>}
+              </figure>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(d.secciones || []).map((x) => (
+        <div key={x.titulo} className="card mb-15 conocenos-card"><h4>{x.titulo}</h4>{parrafos(x.texto)}</div>
+      ))}
+
+      {d.directorio?.length > 0 && (
+        <div className="card mb-15 conocenos-card">
+          <h4>Directorio</h4>
+          {d.directorio.map((p) => (
+            <p key={`${p.cargo}-${p.nombre}`} className="conocenos-fila" style={{ margin: 0 }}><Users size={18} /> <span>{p.cargo && <strong>{p.cargo}: </strong>}{p.nombre}</span></p>
+          ))}
+        </div>
+      )}
+
+      {(wa || d.correo || d.direccion || redes.length > 0) && (
+        <div className="card mb-15 conocenos-card">
+          <h4>Contacto</h4>
+          {wa && <a className="conocenos-fila" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer"><MessageCircle size={18} /> {d.whatsapp}</a>}
+          {d.correo && <a className="conocenos-fila" href={`mailto:${d.correo}`}><Mail size={18} /> {d.correo}</a>}
+          {redes.map(([k, t]) => <a key={k} className="conocenos-fila" href={d.redes[k]} target="_blank" rel="noreferrer"><ExternalLink size={18} /> {t}</a>)}
+          {d.direccion && (
+            <>
+              <a className="conocenos-fila" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.direccion)}`} target="_blank" rel="noreferrer"><MapPin size={18} /> {d.direccion} · Cómo llegar</a>
+              <iframe title="Ubicación del club en el mapa" className="conocenos-mapa" loading="lazy" referrerPolicy="no-referrer-when-downgrade"
+                src={`https://maps.google.com/maps?q=${encodeURIComponent(d.direccion)}&z=16&output=embed`} />
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="card mb-15 conocenos-card">
+        <h4>¿Quieres ser parte?</h4>
+        <p className="conocenos-texto">Escríbenos para conocer las ramas, categorías y horarios de entrenamiento, o para hacerte socio del club.</p>
+        <button className="btn-secondary" onClick={abrirContactoWhatsApp}><MessageCircle size={16} /> Quiero más información</button>
+      </div>
+    </div>
+  );
+}
+
 function PublicFacadePanel({
   codigoCorreoPendiente,
   limpiarCodigoCorreoPendiente,
@@ -364,22 +311,71 @@ function PublicFacadePanel({
   setRutInput,
   passInput,
   setPassInput,
-  nombreInvitado,
-  setNombreInvitado,
-  clubInvitado,
-  setClubInvitado,
-  clubLogoInvitado,
-  setClubLogoInvitado,
   volverInicioLogin,
   comunicacionesPublicas,
-  galeriaPublica,
-  partidos,
+  ingresarATorneo,
+  onTemaTorneo,
 }) {
   const [mostrarClave, setMostrarClave] = useState(false);
   // null = formulario de ingreso normal; 'pedir' | 'canjear' = acceso con
   // código por correo (AccesoConCodigo).
   const [modoCodigo, setModoCodigo] = useState(null);
   const [destinoCodigo, setDestinoCodigo] = useState('');
+  // Torneo en curso marcado "Mostrar en la portada": sin él no hay botón de visitas.
+  const [torneoPortada, setTorneoPortada] = useState(null);
+  const [equiposTorneo, setEquiposTorneo] = useState([]);
+  const [accesoTorneo, setAccesoTorneo] = useState({ club: '', rut: '', buscar: '' });
+  const [entrandoTorneo, setEntrandoTorneo] = useState(false);
+  // Un club puede tener equipo en una o varias categorías: se elige el club, el RUT dice cuál.
+  const clubesTorneo = [...equiposTorneo.reduce((m, e) => {
+    const previo = m.get(e.nombre_equipo);
+    // Se queda con la fila que tenga logo/colores si alguna categoría los tiene.
+    if (!previo || (!previo.logo_url && e.logo_url) || (!previo.color_primario && e.color_primario)) m.set(e.nombre_equipo, { ...previo, ...e, logo_url: e.logo_url || previo?.logo_url, color_primario: e.color_primario || previo?.color_primario, color_secundario: e.color_secundario || previo?.color_secundario });
+    return m;
+  }, new Map()).values()].sort((a, b) => a.nombre_equipo.localeCompare(b.nombre_equipo, 'es'));
+  const clubElegido = clubesTorneo.find((c) => c.nombre_equipo === accesoTorneo.club) || null;
+  const temaClub = temaDeEquipo(clubElegido);
+  const clubesFiltrados = clubesTorneo.filter((c) => c.nombre_equipo.toLowerCase().includes(accesoTorneo.buscar.trim().toLowerCase()));
+
+  // El header de la app toma los colores y el logo del club elegido.
+  useEffect(() => {
+    onTemaTorneo?.(temaClub && torneoPortada ? { ...temaClub, torneo: torneoPortada.nombre_torneo } : null);
+    return () => onTemaTorneo?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accesoTorneo.club, torneoPortada]);
+
+  useEffect(() => {
+    let activo = true;
+    api.torneosAPI.getAll()
+      .then((lista) => {
+        if (!activo) return;
+        const t = (Array.isArray(lista) ? lista : []).find((x) => x.mostrar_en_portada && x.estado !== 'finalizado') || null;
+        setTorneoPortada(t);
+        // QR del afiche (?torneo=ID): abre directo el acceso con club + RUT.
+        if (t && new URLSearchParams(window.location.search).get('torneo') === String(t.id_torneo)) abrirFormularioLogin('invitado');
+        if (t) api.torneosAPI.equipos.getAll(t.id_torneo).then((eq) => { if (activo) setEquiposTorneo(Array.isArray(eq) ? eq : []); }).catch(() => {});
+      })
+      .catch(() => {});
+    return () => { activo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const entrarAlTorneo = async (event) => {
+    event.preventDefault();
+    if (!accesoTorneo.club || !api.validarRutChileno(accesoTorneo.rut)) {
+      showToast({ message: 'Elige tu club e ingresa tu RUT con dígito verificador.', type: 'error' });
+      return;
+    }
+    setEntrandoTorneo(true);
+    try {
+      const acceso = await api.torneosAPI.acceso(torneoPortada.id_torneo, accesoTorneo.club, accesoTorneo.rut);
+      ingresarATorneo({ torneo: torneoPortada, nombre: acceso.nombre, acceso });
+    } catch (error) {
+      showToast({ message: error.message || 'No se pudo ingresar.', type: 'error' });
+    } finally {
+      setEntrandoTorneo(false);
+    }
+  };
 
   // El login respondió USAR_CODIGO_CORREO (App.jsx): abrir directo el paso
   // de ingresar el código, que el backend ya envió.
@@ -413,7 +409,7 @@ function PublicFacadePanel({
   return (
     <>
       {vistaPublica === 'inicio' && (
-        <div className="text-center login-card-main hero-panel" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 18px 44px rgba(15,23,42,0.08)' }}>
+        <div className={`text-center login-card-main hero-panel ${temaClub && tipoLoginSeleccionado === 'invitado' ? 'hero-equipo' : ''}`} style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 18px 44px rgba(15,23,42,0.08)', ...(tipoLoginSeleccionado === 'invitado' ? estiloTema(temaClub) : {}) }}>
           <div className="hero-official-stack">
             <span className="hero-badge" style={{ borderRadius: 'var(--radius-pill)', padding: '7px 16px', fontWeight: '800', display: 'inline-flex', alignItems: 'center' }}>
               Portal Oficial
@@ -426,9 +422,12 @@ function PublicFacadePanel({
               <button className="btn-electric access-users-btn" onClick={() => abrirFormularioLogin('socios')}>
                 <User size={18} /> Ingreso Usuarios CCF
               </button>
-              <button className="btn-secondary access-visits-btn mt-15" onClick={() => abrirFormularioLogin('invitado')}>
-                <QrCode size={18} /> Acceso Visitas
-              </button>
+              {torneoPortada && (
+                <button className="btn-secondary access-visits-btn acceso-torneo-btn mt-15" onClick={() => abrirFormularioLogin('invitado')}>
+                  {torneoPortada.logo_url ? <img src={absolutizarLogoUrl(torneoPortada.logo_url)} alt="" /> : <Trophy size={18} />}
+                  {torneoPortada.nombre_torneo}
+                </button>
+              )}
               <div className="cta-contacto-card" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 14px 34px rgba(15,23,42,0.14)', marginTop: '22px' }}>
                 <h3 style={{ margin: '0 0 6px 0', fontSize: '18px', fontWeight: '900' }}>Club Centro de Cultura Física</h3>
                 <p style={{ margin: 0, fontSize: '13px', color: 'rgba(255,255,255,0.85)', lineHeight: '1.5' }}>
@@ -450,30 +449,53 @@ function PublicFacadePanel({
               onListo={() => { setPassInput(''); salirModoCodigo(); }}
               onWhatsApp={abrirRecuperarClave}
             />
-          ) : (
-            <form className="login-form-real fade-in" onSubmit={handleLoginSubmit} style={{ borderRadius: 'var(--radius-lg)' }}>
-              <h4 className="login-form-title">
-                {tipoLoginSeleccionado === 'invitado' ? 'Portal Invitados' : 'Acceso Oficial'}
-              </h4>
-              {tipoLoginSeleccionado === 'invitado' && (
+          ) : tipoLoginSeleccionado === 'invitado' && torneoPortada ? (
+            <form className="login-form-real fade-in" onSubmit={entrarAlTorneo} style={{ borderRadius: 'var(--radius-lg)' }}>
+              {!clubElegido ? (
                 <>
-                  <div className="input-group-login">
-                    <User size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
-                    <input type="text" placeholder="Tu nombre completo" value={nombreInvitado} onChange={e => setNombreInvitado(e.target.value)} required />
-                  </div>
-                  <div className="mt-10 mb-10">
-                    <LogoPicker
-                      label=""
-                      nombre={clubInvitado}
-                      onNombre={setClubInvitado}
-                      logoUrl={clubLogoInvitado}
-                      onLogoUrl={setClubLogoInvitado}
-                      tipo="club"
-                      placeholder="Tu club (opcional)..."
-                    />
+                  <h4 className="login-form-title">{torneoPortada.nombre_torneo}</h4>
+                  <p className="acceso-codigo-ayuda">Busca tu club y entra con tu RUT para ver el fixture, votar y seguir a tu equipo.</p>
+                  {clubesTorneo.length > 6 && (
+                    <input className="form-input mb-10" type="search" placeholder="Buscar club..." aria-label="Buscar club" value={accesoTorneo.buscar} onChange={(e) => setAccesoTorneo((a) => ({ ...a, buscar: e.target.value }))} />
+                  )}
+                  <div className="acceso-clubes" role="radiogroup" aria-label="Tu club">
+                    {clubesFiltrados.map((c) => {
+                      const t = temaDeEquipo(c);
+                      return (
+                        <button key={c.nombre_equipo} type="button" role="radio" aria-checked={false} className="acceso-club" style={estiloTema(t)} onClick={() => setAccesoTorneo((a) => ({ ...a, club: c.nombre_equipo }))}>
+                          <LogoAvatar nombre={c.nombre_equipo} logoUrl={c.logo_url} tipo="club" size={44} borderRadius="12px" />
+                          <span>{c.nombre_equipo}</span>
+                        </button>
+                      );
+                    })}
+                    {clubesFiltrados.length === 0 && <p className="text-muted">No hay clubes con ese nombre.</p>}
                   </div>
                 </>
+              ) : (
+                <>
+                  <div className="acceso-club-elegido" style={estiloTema(temaClub)}>
+                    <LogoAvatar nombre={clubElegido.nombre_equipo} logoUrl={clubElegido.logo_url} tipo="club" size={72} borderRadius="18px" />
+                    <strong>{clubElegido.nombre_equipo}</strong>
+                    <span>{torneoPortada.nombre_torneo}</span>
+                  </div>
+                  <div className="input-group-login mt-15">
+                    <User size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
+                    <input type="text" autoComplete="off" placeholder="Tu RUT (ej. 12.345.678-5)" aria-label="Tu RUT" value={accesoTorneo.rut} onChange={(e) => setAccesoTorneo((a) => ({ ...a, rut: e.target.value }))} required autoFocus />
+                  </div>
+                  <p className="acceso-codigo-ayuda" style={{ marginTop: '8px' }}>Entras si tu RUT está en la planilla de tu club. Si no apareces, pídele a tu entrenador que te agregue.</p>
+                  <button type="submit" className="btn-electric mt-15 acceso-club-entrar" style={estiloTema(temaClub)} disabled={entrandoTorneo}>{entrandoTorneo ? 'Verificando…' : 'Entrar al torneo'}</button>
+                  <button type="button" className="btn-volver-texto mt-10" onClick={() => setAccesoTorneo((a) => ({ ...a, club: '', rut: '' }))}>
+                    <ChevronLeft size={16} /> Cambiar de club
+                  </button>
+                </>
               )}
+              <button type="button" className="btn-volver-texto mt-15" onClick={() => { setAccesoTorneo({ club: '', rut: '', buscar: '' }); volverInicioLogin(); }}>
+                <ChevronLeft size={16} /> Volver a opciones
+              </button>
+            </form>
+          ) : (
+            <form className="login-form-real fade-in" onSubmit={handleLoginSubmit} style={{ borderRadius: 'var(--radius-lg)' }}>
+              <h4 className="login-form-title">Acceso Oficial</h4>
               <div className="input-group-login">
                 <User size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
                 <input type="text" placeholder="RUT" value={rutInput} onChange={e => setRutInput(e.target.value)} required />
@@ -490,11 +512,9 @@ function PublicFacadePanel({
                   {mostrarClave ? <EyeOff size={18} strokeWidth={1.5} /> : <Eye size={18} strokeWidth={1.5} />}
                 </button>
               </div>
-              {tipoLoginSeleccionado !== 'invitado' && (
-                <button type="button" className="btn-volver-texto" style={{ padding: '8px 0', fontSize: '13px' }} onClick={() => setModoCodigo('pedir')}>
-                  ¿Primera vez u olvidaste tu contraseña?
-                </button>
-              )}
+              <button type="button" className="btn-volver-texto" style={{ padding: '8px 0', fontSize: '13px' }} onClick={() => setModoCodigo('pedir')}>
+                ¿Primera vez u olvidaste tu contraseña?
+              </button>
               <button type="submit" className="btn-electric mt-20">Ingresar al Sistema</button>
               <button type="button" className="btn-volver-texto mt-15" onClick={volverInicioLogin}>
                 <ChevronLeft size={16} /> Volver a opciones
@@ -532,44 +552,10 @@ function PublicFacadePanel({
             </div>
           ))}
 
-          <h3 className="section-title mt-20">Galeria</h3>
-          {galeriaPublica.length === 0 ? (
-            <div className="card mb-20" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 12px 28px rgba(15,23,42,0.06)' }}>
-              <p style={{ margin: 0, fontSize: '13px', color: 'var(--texto-secundario)' }}>No hay elementos en galería por ahora.</p>
-            </div>
-          ) : (
-            <div className="fotos-grid mb-20">
-              {galeriaPublica.map(foto => (
-                <div key={foto.id} className="foto-card">
-                  <span className="foto-emoji">{foto.emoji}</span>
-                  <span className="foto-titulo">{foto.titulo}</span>
-                  <span className="foto-fecha">{foto.fecha}</span>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )}
 
-      {vistaPublica === 'resultados' && (
-        <div className="fade-in">
-          <h3 className="section-title mt-20">Ultimos Resultados</h3>
-          {partidos.length === 0 ? (
-            <div className="card" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 12px 28px rgba(15,23,42,0.06)' }}>
-              <p style={{ margin: 0, fontSize: '13px', color: 'var(--texto-secundario)' }}>No hay resultados publicados aún.</p>
-            </div>
-          ) : (
-            <ResultadosCards partidos={partidos} />
-          )}
-        </div>
-      )}
-
-      {vistaPublica === 'torneos' && (
-        <div className="fade-in">
-          <h3 className="section-title mt-20">Torneos y Tabla de Posiciones</h3>
-          <TablaPosicionesPublica />
-        </div>
-      )}
+      {vistaPublica === 'conocenos' && <ConocenosPublico abrirContactoWhatsApp={abrirContactoWhatsApp} />}
     </>
   );
 }

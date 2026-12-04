@@ -8,7 +8,7 @@ import {
   FileText, Flag, QrCode, Lock, Camera, ChevronRight, ChevronLeft, 
   ShieldAlert, Zap, Clock, FileDown, RefreshCw,
   History, CheckSquare,
-  XSquare, UserPlus, ListOrdered, CalendarClock
+  XSquare, UserPlus, CalendarClock, Info
 } from 'lucide-react';
 import { 
   Radar, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, ResponsiveContainer 
@@ -27,6 +27,8 @@ import CitacionesPendientesModal from './components/CitacionesPendientesModal';
 import { showToast } from './utils/toast';
 import { confirmAction } from './utils/confirmDialog';
 import { esNuestroClub } from './utils/logoResolver';
+import LogoAvatar from './components/LogoAvatar';
+import { estiloTema, temaDeEquipo } from './utils/coloresEquipo';
 import { cuentasDemo } from './data/demoAccounts';
 import { fechaLocalISO, hoyLocalISO, partesFechaCalendario } from './utils/fechas';
 import { esPagoMatricula, resumirAbonosMes } from './utils/abonosMes';
@@ -56,6 +58,7 @@ const CanchaEntrenamientosPanel = lazy(() => import('./components/CanchaEntrenam
 const SuperAdminPanel = lazy(() => import('./components/SuperAdminPanel'));
 const MesaControlPanel = lazy(() => import('./components/MesaControlPanel'));
 const TorneosPanel = lazy(() => import('./components/TorneosPanel'));
+const TorneoMuro = lazy(() => import('./components/TorneoMuro'));
 const PerfilTesoreriaPanel = lazy(() => import('./components/PerfilTesoreriaPanel'));
 const StaffAsistenciaPanel = lazy(() => import('./components/StaffAsistenciaPanel'));
 const AcademiaPanel = lazy(() => import('./components/AcademiaPanel'));
@@ -111,12 +114,6 @@ function App() {
   // (USAR_CODIGO_CORREO): PublicFacadePanel abre directo el paso del código.
   const [codigoCorreoPendiente, setCodigoCorreoPendiente] = useState(null);
   const [passInput, setPassInput] = useState('');
-  // Solo para "Acceso Visitas": antes de esto, todo invitado veía la misma
-  // Tarjeta genérica ("INVITADO TORNEO", sin club) sin importar quién fuera
-  // — ahora el propio invitado escribe su nombre y club al entrar.
-  const [nombreInvitado, setNombreInvitado] = useState('');
-  const [clubInvitado, setClubInvitado] = useState('');
-  const [clubLogoInvitado, setClubLogoInvitado] = useState('');
 
   // --- ESTADOS: MULTI-PUPILO Y NOTIFICACIONES (PREMIUM) ---
   const [pupiloActivo, setPupiloActivo] = useState(null);
@@ -542,6 +539,7 @@ function App() {
       creado_por: c.creado_por || '',
       academia_video_id: c.academia_video_id || null,
       activo: c.activo !== false,
+      publica: c.publica === true,
     }));
   };
 
@@ -572,7 +570,10 @@ function App() {
             const pantallaGuardada = ['cancha_arriendo', 'horarios_entrenamiento'].includes(sesion.pantallaActiva)
               ? 'cancha_entrenamientos'
               : sesion.pantallaActiva;
-            setPantallaActiva(pantallaGuardada || (rolNormalizado === 'super_admin' ? 'admin_dashboard' : 'comunicaciones'));
+            // Mi Cuenta (detalle de lo adeudado) nunca es la pantalla de entrada:
+            // la familia parte en el Muro, que solo muestra el aviso pequeño.
+            const pantallaEntrada = pantallaGuardada === 'perfil' ? 'comunicaciones' : pantallaGuardada;
+            setPantallaActiva(pantallaEntrada || (rolNormalizado === 'super_admin' ? 'admin_dashboard' : 'comunicaciones'));
             setSesionToken(sesion.token || null);
             api.setAuthToken(sesion.token || null);
           }
@@ -1680,8 +1681,36 @@ function App() {
     }
   };
 
-  const abrirFormularioLogin = (tipo) => { setTipoLoginSeleccionado(tipo); setMostrarFormularioLogin(true); setRutInput(tipo === 'invitado' ? 'visita' : ''); setNombreInvitado(''); setClubInvitado(''); setClubLogoInvitado(''); };
-  const volverInicioLogin = () => { setMostrarFormularioLogin(false); setRutInput(''); setPassInput(''); setNombreInvitado(''); setClubInvitado(''); setClubLogoInvitado(''); };
+  const abrirFormularioLogin = (tipo) => { setTipoLoginSeleccionado(tipo); setMostrarFormularioLogin(true); setRutInput(''); };
+  const volverInicioLogin = () => { setMostrarFormularioLogin(false); setRutInput(''); setPassInput(''); };
+  // Acceso simple al torneo de la portada (jugadores, staff y público, sin
+  // clave): sesión de invitado atada al torneo y a su equipo.
+  // Colores y logo del club en el header: el club elegido en la portada o el
+  // de quien entró al torneo con su RUT.
+  const [temaPortada, setTemaPortada] = useState(null);
+  const temaSesionTorneo = usuarioAutenticado?.id_torneo && usuarioAutenticado?.participaciones?.[0]
+    ? { ...temaDeEquipo(usuarioAutenticado.participaciones[0]), torneo: usuarioAutenticado.torneo_nombre }
+    : null;
+  const temaHeader = temaSesionTorneo || temaPortada;
+
+  const ingresarATorneo = ({ torneo, nombre, acceso = null }) => {
+    const principal = acceso?.participaciones?.[0] || null;
+    iniciarSesionFinal('visita', {
+      id: `visita-torneo-${torneo.id_torneo}-${Date.now()}`,
+      nombre,
+      correo: '',
+      rut: '',
+      rol: 'visita',
+      access_profiles: ['visita'],
+      club_nombre: principal?.nombre_equipo || '',
+      club_logo_url: principal?.logo_url || '',
+      id_torneo: torneo.id_torneo,
+      torneo_nombre: torneo.nombre_torneo,
+      // Token propio del torneo (club + RUT); no sirve para el resto de la app.
+      torneo_token: acceso?.token || '',
+      participaciones: acceso?.participaciones || [],
+    });
+  };
 
   const getCamposPendientesOnboarding = (cuenta = {}) => {
     const rolBase = normalizarRol(cuenta.perfil_principal || cuenta.rol || rolUsuarioTemporal || 'apoderado');
@@ -1748,24 +1777,6 @@ function App() {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     if(!rutInput || !passInput) { showToast({ message: 'Ingresa tu RUT y contraseña.', type: 'error' }); return; }
-
-    if(tipoLoginSeleccionado === 'invitado' || rutInput.toLowerCase().includes('visita')) {
-      if (!nombreInvitado.trim()) {
-        showToast({ message: 'Ingresa tu nombre para tu Tarjeta de invitado.', type: 'error' });
-        return;
-      }
-      iniciarSesionFinal('visita', {
-        id: `visita-${rutInput || 'anonimo'}`,
-        nombre: nombreInvitado.trim(),
-        correo: '',
-        rut: rutInput || '',
-        rol: 'visita',
-        access_profiles: ['visita'],
-        club_nombre: clubInvitado.trim() || '',
-        club_logo_url: clubLogoInvitado || '',
-      });
-      return;
-    }
 
     try {
       const loginRes = await api.authAPI.login(rutInput, passInput);
@@ -1964,6 +1975,7 @@ function App() {
     if(perfilNormalizado === 'mesa') pantallaActiva = 'scoreboard_live';
     else if(perfilNormalizado === 'admin' || perfilNormalizado === 'super_admin') pantallaActiva = 'admin_dashboard';
     else if(perfilNormalizado === 'staff') pantallaActiva = 'asistencia_staff'; 
+    else if(perfilNormalizado === 'visita' && usuarioNormalizado.id_torneo) pantallaActiva = 'comunicaciones';
     else if(perfilNormalizado === 'jugador' || perfilNormalizado === 'visita') pantallaActiva = 'jugador';
     
     setPantallaActiva(pantallaActiva);
@@ -3190,17 +3202,8 @@ function App() {
     }
   }, [esJugadorAutenticado, esPerfilFamiliar, pupilosDisponibles, pupiloActivo]);
 
-  const comunicacionesPublicas = (comunicaciones || []).filter((c) => {
-    const audiencia = Array.isArray(c.audiencia) ? c.audiencia : [];
-    return audiencia.length === 0 || audiencia.includes('publico') || audiencia.includes('visita');
-  });
-
-  const galeriaPublica = comunicacionesPublicas.slice(0, 4).map((c) => ({
-    id: c.id,
-    emoji: '🏀',
-    titulo: c.TITULO,
-    fecha: c.FECHA,
-  }));
+  // Noticias de la portada: solo los posts que un admin marcó como públicos.
+  const comunicacionesPublicas = (comunicaciones || []).filter((c) => c.publica === true);
 
   const esPerfilFamiliarNav = ['apoderado', 'socio', 'socio_apoderado', 'socio-apoderado', 'directiva'].includes(rolUsuario);
   // admin/super_admin ya no tienen una entrada de nav separada para "Tesorería"
@@ -3281,6 +3284,46 @@ function App() {
   // ==========================================
   // 10. ESTRUCTURA HTML FINAL (APP)
   // ==========================================
+  // Deja marcados los meses adeudados del aviso: en Mi Cuenta solo falta adjuntar el comprobante.
+  const prepararPagoDesdeAviso = (lineasDeuda) => {
+    setMesesSeleccionados(Object.fromEntries(
+      lineasDeuda.filter((l) => l.tipo === 'pupilo').map((l) => [l.rut, mesesANumeros(l.meses)])
+    ));
+    setMesesSocioIniciales(mesesANumeros(lineasDeuda.find((l) => l.tipo === 'socio')?.meses || []));
+    setTipoPago('completo');
+    setComprobanteSubido(false);
+  };
+  const resumenDeudaFamilia = resumirDeudaFamilia({ pupilos: pupilosDisponibles, morosos: morososAdmin, sociosMorosos, cuentaPropia });
+  // Mi Cuenta se usa en la pantalla normal y dentro del Modo Fácil (mismo flujo de pago).
+  const panelMiCuenta = (
+    <PerfilTesoreriaPanel
+      pupiloActivo={pupiloActivo}
+      setPupiloActivo={setPupiloActivo}
+      rolUsuario={rolUsuario}
+      pupilosDisponibles={pupilosDisponibles}
+      cuentasAdmin={cuentasAdmin}
+      cuentaPropia={cuentaPropia}
+      pagosMensualidadesAdmin={pagosMensualidadesAdmin}
+      morososAdmin={morososAdmin}
+      sociosMorosos={sociosMorosos}
+      mesesSeleccionados={mesesSeleccionados}
+      setMesesSeleccionados={setMesesSeleccionados}
+      tipoPago={tipoPago}
+      setTipoPago={setTipoPago}
+      montoAbono={montoAbono}
+      setMontoAbono={setMontoAbono}
+      comprobanteSubido={comprobanteSubido}
+      setComprobanteSubido={setComprobanteSubido}
+      setPagosPendientesAdmin={setPagosPendientesAdmin}
+      pagoViewMode={pagoViewMode}
+      setPageViewMode={setPageViewMode}
+      onIrAPagoManual={irARegistrarPagoManual}
+      utmVigente={utmVigente}
+      utmHistorico={utmHistorico}
+      mesesSocioIniciales={mesesSocioIniciales}
+    />
+  );
+
   return (
     <Suspense fallback={<SkeletonLoaderPanel />}>
     <div className="ios-app-container" data-theme={temaOscuro ? 'dark' : 'light'}>
@@ -3302,7 +3345,7 @@ function App() {
       )}
       
       {/* HEADER DINÁMICO E INTELIGENTE */}
-      <header className="ios-header">
+      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''}`} style={estiloTema(temaHeader)}>
         <div className="header-btn-zone">
           {/* Solo aparece cuando hay versión nueva; "al día" y la revisión manual viven en Configuración. */}
           {appVersionState.hasUpdate && (
@@ -3319,7 +3362,15 @@ function App() {
           )}
         </div>
         <div className="logo-temporal" style={{ background: 'none', width: 'auto', flex: 1, minWidth: 0, padding: '0 10px' }}>
-          {!rolUsuario
+          {temaHeader ? (
+              <div className="home-header-brand header-equipo">
+                <LogoAvatar nombre={temaHeader.nombre} logoUrl={temaHeader.logo} tipo="club" size={34} borderRadius="10px" />
+                <span className="header-equipo-textos">
+                  <strong>{temaHeader.nombre}</strong>
+                  <span>{temaHeader.torneo}</span>
+                </span>
+              </div>
+            ) : !rolUsuario
             ? (
               <div className="home-header-brand">
                 <img src="/logos/Club-frase.png" alt="Club Centro de Cultura Física" className="home-header-club-mark" />
@@ -3568,9 +3619,12 @@ function App() {
         {isAppLoading ? <SkeletonLoaderPanel /> : modoSimpleActivo ? (
           <ModoSimplePanel
             pupiloActivo={pupiloActivo}
+            setPupiloActivo={setPupiloActivo}
+            pupilosDisponibles={pupilosDisponibles}
             comunicaciones={comunicaciones}
-            usuarioAutenticado={usuarioAutenticado}
-            puedeSubirComprobante={puedeVerPantalla('perfil')}
+            resumenDeuda={resumenDeudaFamilia}
+            onPrepararPago={prepararPagoDesdeAviso}
+            panelPago={puedeVerPantalla('perfil') ? panelMiCuenta : null}
             onSalir={() => setModoSimple(false)}
           />
         ) : (
@@ -3588,37 +3642,18 @@ function App() {
                 setRutInput={setRutInput}
                 passInput={passInput}
                 setPassInput={setPassInput}
-                nombreInvitado={nombreInvitado}
-                setNombreInvitado={setNombreInvitado}
-                clubInvitado={clubInvitado}
-                setClubInvitado={setClubInvitado}
-                clubLogoInvitado={clubLogoInvitado}
-                setClubLogoInvitado={setClubLogoInvitado}
                 volverInicioLogin={volverInicioLogin}
                 comunicacionesPublicas={comunicacionesPublicas}
-                galeriaPublica={galeriaPublica}
-                partidos={partidosResumen}
-              />
-            )}
-            {(esPerfilFamiliarNav || rolUsuario === 'jugador') && puedeVerPantalla('perfil') && pantallaActiva === 'comunicaciones' && (
-              <PagoRapidoMuro
-                resumen={resumirDeudaFamilia({ pupilos: pupilosDisponibles, morosos: morososAdmin, sociosMorosos, cuentaPropia })}
-                onVerCuenta={() => cambiarPantallaConLoader('perfil')}
-                onPagar={(lineas) => {
-                  // Deja marcados los meses adeudados: en Mi Cuenta solo falta adjuntar el comprobante.
-                  setMesesSeleccionados(Object.fromEntries(
-                    lineas.filter((l) => l.tipo === 'pupilo').map((l) => [l.rut, mesesANumeros(l.meses)])
-                  ));
-                  setMesesSocioIniciales(mesesANumeros(lineas.find((l) => l.tipo === 'socio')?.meses || []));
-                  setTipoPago('completo');
-                  setComprobanteSubido(false);
-                  cambiarPantallaConLoader('perfil');
-                }}
+                ingresarATorneo={ingresarATorneo}
+                onTemaTorneo={setTemaPortada}
               />
             )}
             {/* Los accesos rápidos (Mi Cuenta, Pupilos, Academia) se quitaron: repetían
                 el menú inferior y empujaban el Muro hacia abajo. */}
-            {puedeVerPantalla('comunicaciones') && pantallaActiva === 'comunicaciones' && (
+            {rolUsuario === 'visita' && usuarioAutenticado?.id_torneo && pantallaActiva === 'comunicaciones' && (
+              <TorneoMuro idTorneo={usuarioAutenticado.id_torneo} sesion={usuarioAutenticado.torneo_token ? { token: usuarioAutenticado.torneo_token, participaciones: usuarioAutenticado.participaciones || [] } : null} />
+            )}
+            {puedeVerPantalla('comunicaciones') && pantallaActiva === 'comunicaciones' && !(rolUsuario === 'visita' && usuarioAutenticado?.id_torneo) && (
               <ComunicacionesPanel
                 rolUsuario={rolUsuario}
                 usuarioAutenticado={usuarioAutenticado}
@@ -3658,6 +3693,13 @@ function App() {
                 partidos={partidosResumen}
                 nominaCita={nominaCita}
                 setNominaCita={setNominaCita}
+                // Aviso pequeño de meses pendientes: va justo debajo de los cumpleaños.
+                avisoPago={(esPerfilFamiliarNav || rolUsuario === 'jugador') && puedeVerPantalla('perfil') ? (
+                  <PagoRapidoMuro
+                    resumen={resumenDeudaFamilia}
+                    onPagar={(lineas) => { prepararPagoDesdeAviso(lineas); cambiarPantallaConLoader('perfil'); }}
+                  />
+                ) : null}
               />
             )}
             {puedeVerPantalla('academia') && pantallaActiva === 'academia' && (
@@ -3702,34 +3744,7 @@ function App() {
                 limpiarRutParaEvaluar={() => setRutParaEvaluar(null)}
               />
             )}
-            {puedeVerPantalla('perfil') && pantallaActiva === 'perfil' && (
-              <PerfilTesoreriaPanel
-                pupiloActivo={pupiloActivo}
-                setPupiloActivo={setPupiloActivo}
-                rolUsuario={rolUsuario}
-                pupilosDisponibles={pupilosDisponibles}
-                cuentasAdmin={cuentasAdmin}
-                cuentaPropia={cuentaPropia}
-                pagosMensualidadesAdmin={pagosMensualidadesAdmin}
-                morososAdmin={morososAdmin}
-                sociosMorosos={sociosMorosos}
-                mesesSeleccionados={mesesSeleccionados}
-                setMesesSeleccionados={setMesesSeleccionados}
-                tipoPago={tipoPago}
-                setTipoPago={setTipoPago}
-                montoAbono={montoAbono}
-                setMontoAbono={setMontoAbono}
-                comprobanteSubido={comprobanteSubido}
-                setComprobanteSubido={setComprobanteSubido}
-                setPagosPendientesAdmin={setPagosPendientesAdmin}
-                pagoViewMode={pagoViewMode}
-                setPageViewMode={setPageViewMode}
-                onIrAPagoManual={irARegistrarPagoManual}
-                utmVigente={utmVigente}
-                utmHistorico={utmHistorico}
-                mesesSocioIniciales={mesesSocioIniciales}
-              />
-            )}
+            {puedeVerPantalla('perfil') && pantallaActiva === 'perfil' && panelMiCuenta}
             {puedeVerPantalla('jugador') && pantallaActiva === 'jugador' && (
               <TarjetaJugadorPanel
                 usuarioAutenticado={usuarioAutenticado}
@@ -3858,8 +3873,7 @@ function App() {
           <>
             <button type="button" className={`nav-item ${vistaPublica === 'inicio' ? 'active' : ''}`} onClick={() => setVistaPublica('inicio')}><Home size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Inicio</span></button>
             <button type="button" className={`nav-item ${vistaPublica === 'noticias' ? 'active' : ''}`} onClick={() => setVistaPublica('noticias')}><Bell size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Noticias</span></button>
-            <button type="button" className={`nav-item ${vistaPublica === 'resultados' ? 'active' : ''}`} onClick={() => setVistaPublica('resultados')}><Trophy size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Resultados</span></button>
-            <button type="button" className={`nav-item ${vistaPublica === 'torneos' ? 'active' : ''}`} onClick={() => setVistaPublica('torneos')}><ListOrdered size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Torneos</span></button>
+            <button type="button" className={`nav-item ${vistaPublica === 'conocenos' ? 'active' : ''}`} onClick={() => setVistaPublica('conocenos')}><Info size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Conócenos</span></button>
           </>
         ) : rolUsuario === 'visita' ? (
           <>

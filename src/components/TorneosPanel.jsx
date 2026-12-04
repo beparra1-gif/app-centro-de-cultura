@@ -1,12 +1,30 @@
 import { useEffect, useState } from 'react';
-import { Pencil, Plus, Trash2, Trophy } from 'lucide-react';
+import { Pencil, Plus, Trash2, Trophy, Upload } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import * as api from '../api/client';
-import LogoAvatar from './LogoAvatar';
 import TorneoEquiposManager from './TorneoEquiposManager';
 import TorneoPartidosManager from './TorneoPartidosManager';
 import TorneoBracket from './TorneoBracket';
+import TorneoMuro from './TorneoMuro';
+import TorneoInscripciones from './TorneoInscripciones';
+import TorneoFotosManager from './TorneoFotosManager';
+import TorneoParticipantesManager from './TorneoParticipantesManager';
+import TorneoAvisosQR from './TorneoAvisosQR';
+import { subirImagenTorneo } from '../utils/torneoFixture';
+import { absolutizarLogoUrl } from '../utils/logoResolver';
+
+const categoriasDeTorneo = (t) => String(t?.categorias || '').split(',').map((c) => c.trim()).filter(Boolean);
+
+const PESTANAS_GESTION = [
+  ['muro', 'Muro'],
+  ['equipos', 'Equipos'],
+  ['participantes', 'Deportistas y staff'],
+  ['fixture', 'Fixture y resultados'],
+  ['inscripciones', 'Costos e inscripciones'],
+  ['fotos', 'Fotos'],
+  ['avisos', 'Avisos y QR'],
+];
 
 const TORNEO_FORM_VACIO = {
   nombre_torneo: '',
@@ -20,6 +38,9 @@ const TORNEO_FORM_VACIO = {
   tipo: 'interno',
   tipo_formato: 'liga',
   publicar_resultado_en_muro: true,
+  logo_url: '',
+  categorias: '',
+  mostrar_en_portada: false,
 };
 
 function TorneosPanel({ puedeGestionar = false }) {
@@ -38,6 +59,10 @@ function TorneosPanel({ puedeGestionar = false }) {
   const [mostrarFinalizarId, setMostrarFinalizarId] = useState(null);
   const [ganadorFinalizar, setGanadorFinalizar] = useState('');
   const [finalizandoTorneo, setFinalizandoTorneo] = useState(false);
+  const [pestanaGestion, setPestanaGestion] = useState('muro');
+  const [muroVersion, setMuroVersion] = useState(0);
+  const [subiendoLogo, setSubiendoLogo] = useState(false);
+  const [fotosTorneo, setFotosTorneo] = useState([]);
 
   const cargarTorneos = async () => {
     setCargandoTorneos(true);
@@ -59,12 +84,20 @@ function TorneosPanel({ puedeGestionar = false }) {
   const cargarTablaYEquipos = async (idTorneo) => {
     setCargandoTabla(true);
     try {
-      const [datosTabla, datosEquipos] = await Promise.all([
-        api.torneosAPI.tablaPosiciones(idTorneo),
+      // Equipos aparte del muro: con sesión de gestión traen los datos de pago.
+      const [muro, datosEquipos] = await Promise.all([
+        api.torneosAPI.muro(idTorneo),
         api.torneosAPI.equipos.getAll(idTorneo),
       ]);
-      setTabla(datosTabla);
+      const partidos = muro?.partidos || [];
+      setTabla({
+        partidos: partidos.filter((p) => p.estado_juego === 'finalizado'),
+        partidosPendientes: partidos.filter((p) => p.estado_juego !== 'finalizado'),
+        posiciones: Object.values(muro?.posiciones || {})[0] || [],
+      });
+      setFotosTorneo(muro?.fotos || []);
       setEquiposTorneo(Array.isArray(datosEquipos) ? datosEquipos : []);
+      setMuroVersion((v) => v + 1);
     } catch (error) {
       showToast({ message: error.message || 'No se pudo cargar la tabla de posiciones.', type: 'error' });
       setTabla(null);
@@ -98,6 +131,9 @@ function TorneosPanel({ puedeGestionar = false }) {
       tipo: t.tipo || 'interno',
       tipo_formato: t.tipo_formato || 'liga',
       publicar_resultado_en_muro: t.publicar_resultado_en_muro !== false,
+      logo_url: t.logo_url || '',
+      categorias: t.categorias || '',
+      mostrar_en_portada: Boolean(t.mostrar_en_portada),
     });
     setTorneoEditandoId(t.id_torneo);
     setMostrarFormCrear(true);
@@ -274,6 +310,40 @@ function TorneosPanel({ puedeGestionar = false }) {
               </div>
             </div>
           </div>
+          <div className="form-group" style={{ margin: '10px 0 0' }}>
+            <label>Categorías del torneo (separadas por coma)</label>
+            <input className="form-input" value={formTorneo.categorias} onChange={(e) => setFormTorneo((p) => ({ ...p, categorias: e.target.value }))} placeholder="Ej: U-13, U-15, U-18 (vacío = una sola categoría)" />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
+            {formTorneo.logo_url && <img src={absolutizarLogoUrl(formTorneo.logo_url)} alt="Logo del torneo" style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 8 }} />}
+            <label className="btn-secondary" style={{ width: 'auto', cursor: 'pointer' }}>
+              <Upload size={14} /> {subiendoLogo ? 'Subiendo...' : (formTorneo.logo_url ? 'Cambiar logo' : 'Subir logo del torneo (opcional)')}
+              <input
+                type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={subiendoLogo}
+                onChange={async (e) => {
+                  const archivo = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!archivo) return;
+                  setSubiendoLogo(true);
+                  try {
+                    const url = await subirImagenTorneo(archivo, torneoEditandoId);
+                    setFormTorneo((p) => ({ ...p, logo_url: url }));
+                  } catch (error) {
+                    showToast({ message: error.message || 'No se pudo subir el logo.', type: 'error' });
+                  } finally {
+                    setSubiendoLogo(false);
+                  }
+                }}
+              />
+            </label>
+            {formTorneo.logo_url && (
+              <button type="button" className="btn-volver-texto" onClick={() => setFormTorneo((p) => ({ ...p, logo_url: '' }))}>Quitar logo</button>
+            )}
+          </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '10px', fontSize: '12px', fontWeight: '700' }}>
+            <input type="checkbox" checked={formTorneo.mostrar_en_portada} onChange={(e) => setFormTorneo((p) => ({ ...p, mostrar_en_portada: e.target.checked }))} />
+            Mostrar en la portada: habilita el botón de acceso al torneo para jugadores, staff y visitas
+          </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '10px', fontSize: '12px', fontWeight: '700' }}>
             <input type="checkbox" checked={formTorneo.publicar_resultado_en_muro} onChange={(e) => setFormTorneo((p) => ({ ...p, publicar_resultado_en_muro: e.target.checked }))} />
             Publicar resultado final en el Muro (quién sale campeón)
@@ -294,7 +364,7 @@ function TorneosPanel({ puedeGestionar = false }) {
           const abierto = torneoSeleccionadoId === t.id_torneo;
           return (
             <div key={t.id_torneo} className="card" style={{ borderRadius: 'var(--radius-lg)', padding: 0, overflow: 'hidden' }}>
-              <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', padding: '14px 16px', background: abierto ? 'rgba(0,122,255,0.06)' : 'transparent' }}>
+              <div style={{ width: '100%', boxSizing: 'border-box', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', padding: '14px 16px', background: abierto ? 'rgba(0,122,255,0.06)' : 'transparent' }}>
                 <button
                   type="button"
                   onClick={() => seleccionarTorneo(t.id_torneo)}
@@ -336,22 +406,63 @@ function TorneosPanel({ puedeGestionar = false }) {
                   {cargandoTabla && <p className="text-muted">Cargando tabla de posiciones...</p>}
 
                   {!cargandoTabla && puedeGestionar && (
+                    <div className="tm-pestanas mb-15" role="tablist" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))' }}>
+                      {PESTANAS_GESTION.map(([id, label]) => (
+                        <button key={id} type="button" role="tab" aria-selected={pestanaGestion === id} className={`tm-pestana ${pestanaGestion === id ? 'active' : ''}`} onClick={() => setPestanaGestion(id)}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {!cargandoTabla && puedeGestionar && pestanaGestion !== 'muro' && (
                     <div className="card mb-15" style={{ borderRadius: 'var(--radius-md)', background: 'rgba(0,122,255,0.04)' }}>
-                      <TorneoEquiposManager
-                        idTorneo={t.id_torneo}
-                        equipos={equiposTorneo}
-                        onEquiposChanged={() => cargarTablaYEquipos(t.id_torneo)}
-                      />
-                      <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px dashed var(--borde-suave)' }}>
+                      {pestanaGestion === 'equipos' && (
+                        <TorneoEquiposManager
+                          key={t.id_torneo}
+                          idTorneo={t.id_torneo}
+                          equipos={equiposTorneo}
+                          categorias={categoriasDeTorneo(t)}
+                          onEquiposChanged={() => cargarTablaYEquipos(t.id_torneo)}
+                        />
+                      )}
+                      {pestanaGestion === 'inscripciones' && (
+                        <TorneoInscripciones
+                          key={t.id_torneo}
+                          torneo={t}
+                          equipos={equiposTorneo}
+                          partidos={[...(tabla?.partidos || []), ...(tabla?.partidosPendientes || [])]}
+                          onCambio={async () => { await cargarTablaYEquipos(t.id_torneo); await cargarTorneos(); }}
+                        />
+                      )}
+                      {pestanaGestion === 'avisos' && <TorneoAvisosQR key={t.id_torneo} torneo={t} />}
+                      {pestanaGestion === 'participantes' && (
+                        <TorneoParticipantesManager key={t.id_torneo} torneo={t} onCambio={cargarTorneos} />
+                      )}
+                      {pestanaGestion === 'fotos' && (
+                        <TorneoFotosManager
+                          key={t.id_torneo}
+                          idTorneo={t.id_torneo}
+                          fotos={fotosTorneo}
+                          jornadas={[...new Set([...(tabla?.partidos || []), ...(tabla?.partidosPendientes || [])].map((p) => p.jornada).filter(Boolean))]}
+                          onCambio={() => cargarTablaYEquipos(t.id_torneo)}
+                        />
+                      )}
+                      {pestanaGestion === 'fixture' && (
+                      <div>
                         <TorneoPartidosManager
+                          key={t.id_torneo}
                           idTorneo={t.id_torneo}
                           torneo={t}
                           equipos={equiposTorneo}
+                          categorias={categoriasDeTorneo(t)}
                           partidosPendientes={tabla?.partidosPendientes || []}
                           onPartidosChanged={() => cargarTablaYEquipos(t.id_torneo)}
                         />
                       </div>
-
+                      )}
+                      {pestanaGestion === 'fixture' && (
+                        <>
                       {t.tipo_formato === 'eliminacion_directa' && !t.bracket_generado && (
                         <div style={{ marginTop: '16px', paddingTop: '16px', borderTop: '1px dashed var(--borde-suave)' }}>
                           <button
@@ -390,6 +501,8 @@ function TorneosPanel({ puedeGestionar = false }) {
                           )}
                         </div>
                       )}
+                        </>
+                      )}
                     </div>
                   )}
 
@@ -401,84 +514,7 @@ function TorneosPanel({ puedeGestionar = false }) {
                       ]}
                     />
                   ) : (
-                    <>
-                      {!cargandoTabla && tabla && tabla.posiciones.length === 0 && (
-                        <p className="text-muted text-center italic">Todavía no hay partidos finalizados asignados a este torneo.</p>
-                      )}
-                      {!cargandoTabla && tabla && tabla.posiciones.length > 0 && (
-                        <>
-                          <div style={{ overflowX: 'auto' }} className="mb-15">
-                            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                              <thead>
-                                <tr style={{ textAlign: 'left', borderBottom: '2px solid var(--borde-suave)' }}>
-                                  <th style={{ padding: '6px 8px' }}>#</th>
-                                  <th style={{ padding: '6px 8px' }}>Equipo</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>PJ</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>PG</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>PP</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>PF</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>PC</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>DIF</th>
-                                  <th style={{ padding: '6px 8px', textAlign: 'center' }}>%</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {tabla.posiciones.map((fila) => (
-                                  <tr key={fila.nombre} style={{ borderBottom: '1px solid var(--borde-suave)' }}>
-                                    <td style={{ padding: '6px 8px', fontWeight: '900', color: 'var(--azul-electrico)' }}>{fila.posicion}</td>
-                                    <td style={{ padding: '6px 8px', fontWeight: '800' }}>
-                                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                        <LogoAvatar nombre={fila.nombre} logoUrl={fila.logoUrl} tipo="club" size={20} borderRadius="6px" />
-                                        {fila.nombre}
-                                      </span>
-                                    </td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pj}</td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pg}</td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pp}</td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pf}</td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.pc}</td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{fila.dif > 0 ? `+${fila.dif}` : fila.dif}</td>
-                                    <td style={{ padding: '6px 8px', textAlign: 'center' }}>{Math.round(fila.pct * 100)}%</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-
-                          <h5 style={{ margin: '16px 0 8px 0', fontSize: '13px' }}>Partidos jugados</h5>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            {tabla.partidos.map((p) => (
-                              <div key={p.id_partido} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', border: '1px solid var(--borde-suave)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', fontSize: '12px' }}>
-                                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                                  <LogoAvatar nombre={p.equipo_local} logoUrl={p.logo_local_url} tipo="club" size={18} borderRadius="6px" />
-                                  {p.equipo_local} <strong>{p.pts_local}</strong> — <strong>{p.pts_visitante}</strong> {p.equipo_visitante}
-                                  <LogoAvatar nombre={p.equipo_visitante} logoUrl={p.logo_visitante_url} tipo="club" size={18} borderRadius="6px" />
-                                </span>
-                                <span style={{ color: 'var(--texto-secundario)', fontWeight: '700' }}>
-                                  {p.fecha_hora ? new Date(p.fecha_hora).toLocaleDateString('es-CL') : 'Sin fecha'}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-
-                      {!cargandoTabla && tabla && tabla.partidosPendientes.length > 0 && (
-                        <>
-                          <h5 style={{ margin: '16px 0 8px 0', fontSize: '13px' }}>Próximos partidos</h5>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                            {tabla.partidosPendientes.map((p) => (
-                              <div key={p.id_partido} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', border: '1px dashed var(--borde-suave)', borderRadius: 'var(--radius-sm)', padding: '8px 10px', fontSize: '12px' }}>
-                                <span>{p.equipo_local} vs {p.equipo_visitante}</span>
-                                <span style={{ color: 'var(--texto-secundario)', fontWeight: '700' }}>
-                                  {p.fecha_hora ? new Date(p.fecha_hora).toLocaleDateString('es-CL') : 'Sin fecha'} · {p.estado_juego === 'en_curso' ? 'En curso' : 'Programado'}
-                                </span>
-                              </div>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </>
+                    (!puedeGestionar || pestanaGestion === 'muro') && <TorneoMuro key={`${t.id_torneo}-${muroVersion}`} idTorneo={t.id_torneo} />
                   )}
                 </div>
               )}

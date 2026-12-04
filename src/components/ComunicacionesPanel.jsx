@@ -85,6 +85,7 @@ function ComunicacionesPanel({
   partidos,
   nominaCita,
   setNominaCita,
+  avisoPago = null,
 }) {
   const reaccionesDisponibles = [
     { id: 'love', nombre: 'Me encanta', color: '#ec4899', icon: Heart },
@@ -157,6 +158,17 @@ function ComunicacionesPanel({
       showToast({ message: error.message || 'No se pudo guardar la reacción.', type: 'error' });
     } finally {
       setReaccionando(null);
+    }
+  };
+
+  // El admin elige qué posts salen en Noticias de la portada pública.
+  const alternarNoticiaPublica = async (c) => {
+    try {
+      const actualizada = await api.comunicacionesAPI.update(c.id, { publica: !c.publica });
+      setComunicaciones((prev) => (prev || []).map((x) => (x.id === c.id ? { ...x, publica: actualizada?.publica === true } : x)));
+      showToast({ message: actualizada?.publica ? 'Ahora sale en Noticias de la portada.' : 'Quitada de Noticias de la portada.', type: 'success' });
+    } catch (error) {
+      showToast({ message: error.message || 'No se pudo cambiar.', type: 'error' });
     }
   };
 
@@ -483,6 +495,11 @@ function ComunicacionesPanel({
 
   return (
     <div className="mt-20">
+      {/* En todos los perfiles los cumpleaños van primero. */}
+      <MuroCumpleanos />
+
+      {avisoPago}
+
       {(rolUsuario === 'admin' || rolUsuario === 'super_admin' || rolUsuario === 'staff') && (
         <button onClick={() => setMostrarFormComunicaciones(!mostrarFormComunicaciones)} className="btn-electric" style={{ width: '100%', padding: '12px', marginBottom: '15px', borderRadius: 'var(--radius-md)', border: 'none', color: 'white', fontWeight: '700', cursor: 'pointer', fontSize: '14px' }}>
           <MessageCircle size={16} color="white" strokeWidth={1.5} style={{ marginRight: '6px', display: 'inline' }} /> {mostrarFormComunicaciones ? 'Cerrar' : 'Nueva Comunicación'}
@@ -492,8 +509,6 @@ function ComunicacionesPanel({
       {mostrarFormComunicaciones && formularioComunicaciones}
 
       <MuroStaffTecnico />
-
-      <MuroCumpleanos />
 
       <MuroHorarioEntrenamientos />
 
@@ -544,7 +559,20 @@ function ComunicacionesPanel({
                   {c.rama !== 'General' && <span style={{ fontSize: 'var(--texto-min)', background: 'rgba(0,0,0,0.1)', padding: '2px 6px', borderRadius: '3px' }}>{c.rama}</span>}
                   {c.categoria !== 'General' && <span style={{ fontSize: 'var(--texto-min)', background: 'rgba(0,0,0,0.1)', padding: '2px 6px', borderRadius: '3px' }}>{c.categoria}</span>}
                 </div>
-                <span className="fecha-comunicado">{c.FECHA}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {(rolUsuario === 'admin' || rolUsuario === 'super_admin') && (
+                    <button
+                      type="button"
+                      onClick={() => alternarNoticiaPublica(c)}
+                      aria-pressed={c.publica === true}
+                      title={c.publica ? 'Sale en Noticias de la portada. Clic para quitarla.' : 'Solo interno. Clic para mostrarla en Noticias de la portada.'}
+                      style={{ fontSize: 'var(--texto-min)', fontWeight: 800, padding: '4px 8px', borderRadius: 'var(--radius-pill)', cursor: 'pointer', border: '1px solid var(--borde)', background: c.publica ? 'var(--estado-pagado-fondo)' : 'transparent', color: c.publica ? 'var(--estado-pagado-texto)' : 'var(--texto-secundario)' }}
+                    >
+                      {c.publica ? 'En Noticias' : 'Interno'}
+                    </button>
+                  )}
+                  <span className="fecha-comunicado">{c.FECHA}</span>
+                </span>
               </div>
 
               <h4 className="titulo-comunicado" style={{ marginBottom: '8px', color: 'var(--texto-principal)', fontWeight: '800', fontSize: '16px', display: 'flex', alignItems: 'center', gap: '6px' }}>

@@ -26,7 +26,102 @@ const { runImportFromSheets, fetchSheetRows } = require('./import-google-sheets'
 const { createSheetsSyncManager } = require('./google-sheets-sync');
 const { createSheetsWebhookSyncManager } = require('./google-sheets-webhook-sync');
 const { calcularEmparejamientos } = require('./torneoBracket');
+const { calcularPosiciones, cuartosDelPartido, rankingPronosticos, maximasAnotadoras } = require('./torneoPosiciones');
+const { POSICIONES: POSICIONES_QUINTETO, CAMPOS_VOTO, contarVotos } = require('./torneoVotos');
+const jwt = require('jsonwebtoken');
+
+// Sesión de participante de torneo (deportista/staff que entra con club + RUT).
+// Firma con un secreto DERIVADO: así este token nunca pasa por authenticate()
+// (que lo tomaría como una sesión normal del club).
+const secretoTorneo = () => {
+  const base = String(process.env.JWT_SECRET || '').trim();
+  if (!base) throw new Error('Falta JWT_SECRET en variables de entorno.');
+  return `${base}:torneo-participante`;
+};
+const firmarTokenTorneo = (idTorneo, rut) => jwt.sign({ t: Number(idTorneo), rut }, secretoTorneo(), { expiresIn: '10d' });
+
+// Participaciones vigentes de ese RUT en el torneo (puede ser staff de varias categorías).
+const participacionesDe = async (idTorneo, rut) => (await pool.query(
+  `SELECT p.id, p.tipo, p.nombre, p.rut, p.numero, p.posicion, p.id_equipo, e.nombre_equipo, e.categoria, e.logo_url,
+          e.color_primario, e.color_secundario
+   FROM torneo_participantes p JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+   WHERE p.id_torneo = $1 AND p.rut = $2 ORDER BY e.categoria`,
+  [idTorneo, rut]
+)).rows;
+
+const leerTokenTorneo = (req) => {
+  const [scheme, token] = String(req.headers['x-torneo-token'] || req.headers.authorization || '').split(' ');
+  if (scheme !== 'Bearer' || !token) return null;
+  try { return jwt.verify(token, secretoTorneo()); } catch { return null; }
+};
+
+// Exige sesión de participante del MISMO torneo de la URL; lee de la BD si
+// sigue inscrito (si el admin lo quita del plantel, pierde el acceso).
+const authTorneo = async (req, res, next) => {
+  const payload = leerTokenTorneo(req);
+  if (!payload || String(payload.t) !== String(req.params.id)) {
+    // 403 y no 401: un 401 cierra la sesión principal del club en el cliente.
+    return res.status(403).json({ error: 'Ingresa al torneo con tu club y RUT.' });
+  }
+  try {
+    const participaciones = await participacionesDe(req.params.id, payload.rut);
+    if (participaciones.length === 0) return res.status(403).json({ error: 'Ya no estás inscrito en este torneo.' });
+    req.participante = { rut: payload.rut, participaciones };
+    return next();
+  } catch (err) {
+    console.error('[authTorneo]', err);
+    return res.status(503).json({ error: 'No se pudo verificar la sesión.' });
+  }
+};
+
+
+const TIPOS_PARTICIPANTE = new Set(['jugador', 'staff']);
+const POSICIONES_JUGADOR = new Set(['', ...POSICIONES_QUINTETO]);
+
+// Alta/edición de una persona del plantel de un equipo (admin o staff del equipo).
+const guardarParticipante = async (db, idTorneo, idEquipo, datos) => {
+  const rut = normalizarRut(datos.rut);
+  if (!validarRutChileno(rut)) throw Object.assign(new Error(`RUT inválido: ${datos.rut || '(vacío)'}`), { status: 400 });
+  const nombre = String(datos.nombre || '').trim();
+  if (!nombre) throw Object.assign(new Error('Falta el nombre.'), { status: 400 });
+  const tipo = String(datos.tipo || 'jugador').trim().toLowerCase();
+  const posicion = String(datos.posicion || '').trim().toLowerCase().replace(/[\s-]+/g, '_').replace('í', 'i');
+  return (await db.query(
+    `INSERT INTO torneo_participantes (id_torneo, id_equipo, rut, nombre, tipo, numero, posicion, cargo)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (id_torneo, id_equipo, rut) DO UPDATE SET nombre = EXCLUDED.nombre, tipo = EXCLUDED.tipo,
+       numero = EXCLUDED.numero, posicion = EXCLUDED.posicion, cargo = EXCLUDED.cargo
+     RETURNING *`,
+    [
+      idTorneo, idEquipo, rut, nombre.slice(0, 120),
+      TIPOS_PARTICIPANTE.has(tipo) ? tipo : 'jugador',
+      String(datos.numero ?? '').trim().slice(0, 4) || null,
+      POSICIONES_JUGADOR.has(posicion) ? posicion || null : null,
+      String(datos.cargo || '').trim().slice(0, 60) || null,
+    ]
+  )).rows[0];
+};
+
+// Gestiona torneos = mismos módulos que exigen las rutas de escritura.
+const puedeGestionarTorneos = async (actor) => {
+  if (!actor) return false;
+  const permisos = await resolverPermisosDeActor(actor);
+  return Boolean(permisos.torneos || permisos.scoreboard_live || permisos.admin_dashboard);
+};
+// Mismo criterio que esNuestroClub (src/utils/logoResolver.js), para marcar
+// al importar qué equipos son del club (no pagan inscripción).
+const esNuestroClubServidor = (nombre) => /cultura\s*f[ií]sica|\bccf\b/i.test(String(nombre || ''));
 const rateLimit = require('express-rate-limit');
+// Acceso al torneo por club + RUT y pronósticos (rutas más abajo).
+const accesoTorneoRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  skipSuccessfulRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' },
+});
+const pronosticoRateLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false });
 const {
   hashPassword,
   verifyPassword,
@@ -1008,7 +1103,7 @@ const uploadLogoMemoria = multer({
   storage: multer.memoryStorage(),
   fileFilter: (req, file, cb) => {
     const tipo = String(req.body?.tipo || 'logo').trim() || 'logo';
-    const esRutaLogosAdmin = req.path === '/api/logo-assets' && !TIPOS_LOGO_ASSET_AUTOSERVICIO.includes(tipo);
+    const esRutaLogosAdmin = req.path === '/api/logo-assets' && !TIPOS_LOGO_ASSET_AUTOSERVICIO.includes(tipo) && tipo !== 'torneo';
     const permitido = [
       ...MIMES_RASTER,
       ...(esRutaLogosAdmin ? ['image/svg+xml'] : []),
@@ -1958,6 +2053,9 @@ const ensureComunicacionesExtendedColumns = async () => {
     // citacion_id de arriba), para poder editar/borrar ambas juntas y para
     // que el frontend distinga "video subido" de "link externo" sin adivinar por tipo.
     `ALTER TABLE comunicaciones ADD COLUMN IF NOT EXISTS academia_video_id INTEGER`,
+    // publica: el admin elige qué posts salen en Noticias de la portada; sin
+    // sesión solo se ven estos (antes salía todo el muro).
+    `ALTER TABLE comunicaciones ADD COLUMN IF NOT EXISTS publica BOOLEAN NOT NULL DEFAULT false`,
     // activo: publicado/despublicado. Todo lo existente queda publicado (true).
     `ALTER TABLE comunicaciones ADD COLUMN IF NOT EXISTS activo BOOLEAN NOT NULL DEFAULT true`,
     // torneo_id: mismo criterio sin FK que citacion_id/academia_video_id —
@@ -2106,6 +2204,99 @@ const ensureTorneoEquiposTable = async () => {
       id_club INT REFERENCES clubes(id_club),
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       UNIQUE(id_torneo, nombre_equipo)
+    )
+  `);
+  // Torneo multi-categoría (U-13/U-15/U-18 en un mismo evento): el mismo
+  // nombre de equipo puede repetirse en cada categoría.
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS categoria VARCHAR(50) NOT NULL DEFAULT ''`);
+  await pool.query(`ALTER TABLE torneo_equipos DROP CONSTRAINT IF EXISTS torneo_equipos_id_torneo_nombre_equipo_key`);
+  await pool.query(`CREATE UNIQUE INDEX IF NOT EXISTS torneo_equipos_nombre_categoria_uq ON torneo_equipos (id_torneo, nombre_equipo, categoria)`);
+  // Inscripción: los equipos del club no pagan (es_del_club); el resto se
+  // sigue con monto acordado vs. monto pagado.
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS es_del_club BOOLEAN NOT NULL DEFAULT false`);
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS monto_inscripcion INT`);
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS monto_pagado INT NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS fecha_pago DATE`);
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS nota_pago TEXT`);
+  // Colores del club (se aplican a todas sus categorías en el torneo).
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS color_primario VARCHAR(7)`);
+  await pool.query(`ALTER TABLE torneo_equipos ADD COLUMN IF NOT EXISTS color_secundario VARCHAR(7)`);
+  // Puntos por cuarto cargados a mano: [{ l, v }, ...] (si el partido no se anotó en la mesa en vivo).
+  await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS cuartos JSONB`);
+  await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS logo_url TEXT`);
+  await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS categorias TEXT`);
+  await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS mostrar_en_portada BOOLEAN NOT NULL DEFAULT false`);
+  await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS costos JSONB`);
+  await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS jornada VARCHAR(60)`);
+  await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS quinteto_publicado BOOLEAN NOT NULL DEFAULT false`);
+  // Plantel por equipo: con su RUT entran al torneo; rut normalizado sin puntos ni guion.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS torneo_participantes (
+      id SERIAL PRIMARY KEY,
+      id_torneo INT NOT NULL REFERENCES torneos(id_torneo) ON DELETE CASCADE,
+      id_equipo INT NOT NULL REFERENCES torneo_equipos(id_equipo) ON DELETE CASCADE,
+      rut VARCHAR(12) NOT NULL,
+      nombre VARCHAR(120) NOT NULL,
+      tipo VARCHAR(10) NOT NULL DEFAULT 'jugador',
+      numero VARCHAR(4),
+      posicion VARCHAR(20),
+      cargo VARCHAR(60),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (id_torneo, id_equipo, rut)
+    )
+  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS torneo_participantes_rut_idx ON torneo_participantes (id_torneo, rut)`);
+  // Pronóstico "¿quién gana?": uno por persona/dispositivo y partido, editable hasta que empiece.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS torneo_pronosticos (
+      id_partido INT NOT NULL,
+      votante VARCHAR(80) NOT NULL,
+      lado VARCHAR(10) NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id_partido, votante)
+    )
+  `);
+  // Avisos del torneo (cambio de horario, de cancha...) que se ven arriba del muro.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS torneo_avisos (
+      id SERIAL PRIMARY KEY,
+      id_torneo INT NOT NULL REFERENCES torneos(id_torneo) ON DELETE CASCADE,
+      texto TEXT NOT NULL,
+      importante BOOLEAN NOT NULL DEFAULT false,
+      autor VARCHAR(12),
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  // "Jugadora del partido": un voto por participante (RUT) y partido.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS torneo_mvp_partido (
+      id_partido INT NOT NULL REFERENCES partidos_live(id_partido) ON DELETE CASCADE,
+      rut_votante VARCHAR(12) NOT NULL,
+      id_participante INT NOT NULL REFERENCES torneo_participantes(id) ON DELETE CASCADE,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id_partido, rut_votante)
+    )
+  `);
+  // Votación de quinteto ideal + MVP: una papeleta por staff y categoría.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS torneo_votos (
+      id SERIAL PRIMARY KEY,
+      id_torneo INT NOT NULL REFERENCES torneos(id_torneo) ON DELETE CASCADE,
+      categoria VARCHAR(50) NOT NULL,
+      rut_votante VARCHAR(12) NOT NULL,
+      votos JSONB NOT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (id_torneo, categoria, rut_votante)
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS torneo_fotos (
+      id SERIAL PRIMARY KEY,
+      id_torneo INT NOT NULL REFERENCES torneos(id_torneo) ON DELETE CASCADE,
+      jornada VARCHAR(60),
+      titulo VARCHAR(255),
+      url TEXT NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
   console.log('👥 Tabla torneo_equipos verificada');
@@ -2739,6 +2930,8 @@ app.post('/api/logo-assets', authenticate, uploadLogoMemoria.single('archivo'), 
     req.body.nombre = tipo === 'comprobante' ? `${rutActor}-${crypto.randomUUID()}` : rutActor;
     return next();
   }
+  // Logos y fotos de jornada: también quien administra torneos sin ser admin.
+  if (tipo === 'torneo') return requireAnyModule('admin_dashboard', 'torneos', 'scoreboard_live')(req, res, next);
   return requireModule('admin_dashboard')(req, res, next);
 }, async (req, res) => {
   try {
@@ -3658,6 +3851,66 @@ app.delete('/api/admin/errores-app', authenticate, requireRole('admin', 'super_a
 // Muestra el último respaldo, una simulación EN VIVO de la limpieza (lee el
 // bucket, no borra nada) y permite activar la limpieza o respaldar ahora,
 // sin entrar a DigitalOcean.
+// ---------- Página pública "Conócenos" (la edita el super admin) ----------
+const CONOCENOS_POR_DEFECTO = {
+  descripcion: 'Club deportivo de Viña del Mar, formando deportistas desde 1921.',
+  historia: '',
+  whatsapp: '+56 9 5329 7869',
+  correo: 'cdculturafisica702@gmail.com',
+  direccion: 'Calle José Francisco Vergara 702, Recreo, Viña del Mar',
+  directorio: [{ cargo: 'Presidenta', nombre: 'Herna Erika Campos Castro' }, { cargo: 'Secretario', nombre: 'Bernardo Patricio Parra Gutiérrez' }],
+  redes: {},
+  fotos: [],
+  secciones: [],
+};
+const textoCorto = (v, max) => String(v ?? '').trim().slice(0, max);
+const urlSegura = (v) => {
+  const u = textoCorto(v, 500);
+  return /^https:\/\/[^\s]+$/i.test(u) || /^\/(logos|api\/logo-assets\/file)\/[\w.%-]+$/.test(u) ? u : '';
+};
+const limpiarConocenos = (d = {}) => ({
+  descripcion: textoCorto(d.descripcion, 1000),
+  historia: textoCorto(d.historia, 8000),
+  whatsapp: textoCorto(d.whatsapp, 30),
+  correo: textoCorto(d.correo, 120),
+  direccion: textoCorto(d.direccion, 200),
+  directorio: (Array.isArray(d.directorio) ? d.directorio : []).slice(0, 25)
+    .map((x) => ({ cargo: textoCorto(x?.cargo, 60), nombre: textoCorto(x?.nombre, 120) })).filter((x) => x.nombre),
+  redes: Object.fromEntries(['instagram', 'facebook', 'tiktok', 'youtube', 'web']
+    .map((k) => [k, urlSegura(d.redes?.[k])]).filter(([, v]) => v)),
+  fotos: (Array.isArray(d.fotos) ? d.fotos : []).slice(0, 40)
+    .map((f) => ({ url: urlSegura(f?.url), titulo: textoCorto(f?.titulo, 120) })).filter((f) => f.url),
+  secciones: (Array.isArray(d.secciones) ? d.secciones : []).slice(0, 12)
+    .map((x) => ({ titulo: textoCorto(x?.titulo, 80), texto: textoCorto(x?.texto, 4000) })).filter((x) => x.titulo && x.texto),
+});
+
+app.get('/api/conocenos', async (_req, res) => {
+  try {
+    await asegurarTablaConfiguracion();
+    const fila = (await pool.query("SELECT valor FROM configuracion_sistema WHERE clave = 'conocenos'")).rows[0];
+    res.json(fila ? limpiarConocenos(fila.valor) : CONOCENOS_POR_DEFECTO);
+  } catch (err) {
+    console.error('[GET /api/conocenos]', err);
+    res.json(CONOCENOS_POR_DEFECTO);
+  }
+});
+
+app.put('/api/conocenos', authenticate, requireRole('super_admin'), async (req, res) => {
+  try {
+    await asegurarTablaConfiguracion();
+    const valor = limpiarConocenos(req.body);
+    await pool.query(
+      `INSERT INTO configuracion_sistema (clave, valor, actualizado_por, updated_at) VALUES ('conocenos', $1, $2, NOW())
+       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_por = EXCLUDED.actualizado_por, updated_at = NOW()`,
+      [JSON.stringify(valor), req.actor?.rut || null]
+    );
+    res.json(valor);
+  } catch (err) {
+    console.error('[PUT /api/conocenos]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/admin/respaldos', authenticate, requireRole('super_admin'), async (req, res) => {
   const cfg = getBackupConfig();
   const storage = getBackupStorageConfig();
@@ -4688,7 +4941,7 @@ const filtrarComunicacionesParaActor = async (filas, actor) => {
   if (esProfesor) return filas;
 
   if (!actor) {
-    return filas.filter((f) => !ACADEMIA_TIPOS_LOWER.has(String(f.tipo || '').toLowerCase()));
+    return filas.filter((f) => f.publica === true && !ACADEMIA_TIPOS_LOWER.has(String(f.tipo || '').toLowerCase()));
   }
 
   const pupilos = await obtenerPupilosDeActor(actor);
@@ -4711,7 +4964,7 @@ app.get('/api/comunicaciones', authenticateOpcional, async (req, res) => {
         (SELECT r.tipo FROM comunicacion_reacciones r WHERE r.comunicacion_id = c.id AND r.rut_norm = $1) AS mi_reaccion,
         citacion_id, convocatoria_ruts, convocatoria_alertas_morosidad,
         responsable_nombre, responsable_rol, categorias_objetivo,
-        creado_por, academia_video_id, activo,
+        creado_por, academia_video_id, activo, publica,
         created_at as fecha
       FROM comunicaciones c
       ORDER BY created_at DESC
@@ -4817,19 +5070,20 @@ app.post('/api/comunicaciones', authenticate, requireRole('staff', 'admin', 'sup
   const {
     titulo, cuerpo_texto, tipo, rama, categoria, urgencia, solicita_asistencia,
     citacion_id, convocatoria_ruts, convocatoria_alertas_morosidad,
-    responsable_nombre, responsable_rol, categorias_objetivo,
+    responsable_nombre, responsable_rol, categorias_objetivo, publica,
   } = req.body;
   try {
     const result = await pool.query(
       `INSERT INTO comunicaciones
        (titulo, cuerpo_texto, tipo, rama, categoria, urgencia, solicita_asistencia, reacciones, asistencias,
-        citacion_id, convocatoria_ruts, convocatoria_alertas_morosidad, responsable_nombre, responsable_rol, categorias_objetivo, creado_por)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        citacion_id, convocatoria_ruts, convocatoria_alertas_morosidad, responsable_nombre, responsable_rol, categorias_objetivo, creado_por, publica)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING *`,
       [
         titulo, cuerpo_texto, tipo, rama, categoria, urgencia, solicita_asistencia || false, '{}', '[]',
         citacion_id || null, JSON.stringify(convocatoria_ruts || []), JSON.stringify(convocatoria_alertas_morosidad || []),
         responsable_nombre || null, responsable_rol || null, JSON.stringify(categorias_objetivo || []), req.actor.rut,
+        publica === true && ['admin', 'super_admin'].includes(normalizarRol(req.actor.rol)),
       ]
     );
     res.json(result.rows[0]);
@@ -4843,7 +5097,7 @@ app.post('/api/comunicaciones', authenticate, requireRole('staff', 'admin', 'sup
 // para que 'staff' pueda editar SU material de Academia — solo lo puede tocar
 // quien lo creó (creado_por) o un admin/super_admin.
 app.put('/api/comunicaciones/:id', authenticate, requireRole('staff', 'admin', 'super_admin'), academiaParaCategoriasDelStaff({ soloSiAcademia: true }), async (req, res) => {
-  const { titulo, cuerpo_texto, urgencia, rama, categoria, categorias_objetivo, activo } = req.body;
+  const { titulo, cuerpo_texto, urgencia, rama, categoria, categorias_objetivo, activo, publica } = req.body;
   try {
     const existente = await pool.query('SELECT creado_por FROM comunicaciones WHERE id = $1', [req.params.id]);
     if (existente.rows.length === 0) {
@@ -4866,6 +5120,7 @@ app.put('/api/comunicaciones/:id', authenticate, requireRole('staff', 'admin', '
            categoria = COALESCE($5, categoria),
            categorias_objetivo = COALESCE($6::jsonb, categorias_objetivo),
            activo = COALESCE($7, activo),
+           publica = COALESCE($9, publica),
            updated_at = NOW()
        WHERE id = $8
        RETURNING *`,
@@ -4874,6 +5129,8 @@ app.put('/api/comunicaciones/:id', authenticate, requireRole('staff', 'admin', '
         categorias_objetivo !== undefined ? JSON.stringify(categorias_objetivo) : null,
         activo !== undefined ? Boolean(activo) : null,
         req.params.id,
+        // Solo admin decide qué sale en la portada pública.
+        publica !== undefined && esAdminOSuper ? Boolean(publica) : null,
       ]
     );
     res.json(result.rows[0]);
@@ -10307,6 +10564,7 @@ app.post('/api/partidos-live', authenticate, requireAnyModule('scoreboard_live',
     logo_local_url, logo_visitante_url, torneo_nombre, torneo_logo_url, id_torneo,
     id_equipo_local, id_equipo_visitante,
     pts_local, pts_visitante, publicado, hora_partido, afiche_url, audiencia,
+    jornada, link_transmision_vivo,
   } = req.body;
   try {
     // Use new rama/categoria if provided, otherwise use old categoria_rama for backward compatibility
@@ -10319,9 +10577,9 @@ app.post('/api/partidos-live', authenticate, requireAnyModule('scoreboard_live',
        (fecha_hora, cancha_sede, categoria_rama, rama, categoria, equipo_local, equipo_visitante, rut_planillero,
         estado_juego, logo_local_url, logo_visitante_url, torneo_nombre, torneo_logo_url, id_torneo,
         id_equipo_local, id_equipo_visitante,
-        pts_local, pts_visitante, publicado, hora_partido, afiche_url, audiencia)
+        pts_local, pts_visitante, publicado, hora_partido, afiche_url, audiencia, jornada, link_transmision_vivo)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9,'pendiente'), $10, $11, $12, $13, $14, $15, $16,
-        COALESCE($17, 0), COALESCE($18, 0), COALESCE($19, true), $20, $21, $22)
+        COALESCE($17, 0), COALESCE($18, 0), COALESCE($19, true), $20, $21, $22, $23, $24)
        RETURNING *`,
       [
         fecha_hora, cancha_sede, categoria_rama_final, ramafinal, categoriafinal,
@@ -10332,6 +10590,7 @@ app.post('/api/partidos-live', authenticate, requireAnyModule('scoreboard_live',
         id_equipo_local || null, id_equipo_visitante || null,
         pts_local ?? 0, pts_visitante ?? 0, publicado,
         hora_partido || null, afiche_url || null, audiencia ? JSON.stringify(audiencia) : null,
+        jornada || null, link_transmision_vivo || null,
       ]
     );
     res.json(result.rows[0]);
@@ -10366,7 +10625,14 @@ app.put('/api/partidos-live/:id', authenticate, requireAnyModule('scoreboard_liv
     hora_partido,
     afiche_url,
     audiencia,
+    jornada,
+    link_transmision_vivo,
+    cuartos,
   } = req.body;
+  // [{ l, v }] hasta 4 cuartos + alargues; [] borra los cuartos cargados.
+  const cuartosValidos = Array.isArray(cuartos)
+    ? cuartos.slice(0, 8).map((q) => ({ l: Math.max(0, Math.round(Number(q?.l)) || 0), v: Math.max(0, Math.round(Number(q?.v)) || 0) }))
+    : null;
   try {
     const result = await pool.query(
       `UPDATE partidos_live
@@ -10392,6 +10658,10 @@ app.put('/api/partidos-live/:id', authenticate, requireAnyModule('scoreboard_liv
            hora_partido = COALESCE($21, hora_partido),
            afiche_url = COALESCE($22, afiche_url),
            audiencia = COALESCE($23::jsonb, audiencia),
+           jornada = COALESCE($24, jornada),
+           -- '' borra el enlace de la transmisión; undefined lo deja igual.
+           link_transmision_vivo = CASE WHEN $25::boolean THEN NULLIF($26, '') ELSE link_transmision_vivo END,
+           cuartos = CASE WHEN $27::boolean THEN NULLIF($28::jsonb, '[]'::jsonb) ELSE cuartos END,
            updated_at = NOW()
        WHERE id_partido = $20
        RETURNING *`,
@@ -10419,6 +10689,9 @@ app.put('/api/partidos-live/:id', authenticate, requireAnyModule('scoreboard_liv
         hora_partido,
         afiche_url,
         audiencia ? JSON.stringify(audiencia) : null,
+        jornada ?? null,
+        link_transmision_vivo !== undefined, link_transmision_vivo ?? null,
+        cuartosValidos !== null, JSON.stringify(cuartosValidos || []),
       ]
     );
     if (result.rows.length === 0) {
@@ -11374,7 +11647,7 @@ app.get('/api/torneos', async (req, res) => {
 });
 
 app.post('/api/torneos', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
-  const { nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipo, tipo_formato, publicar_resultado_en_muro } = req.body;
+  const { nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipo, tipo_formato, publicar_resultado_en_muro, logo_url, categorias, mostrar_en_portada } = req.body;
   const tipoFinal = tipo === 'externo' ? 'externo' : 'interno';
   const tipoFormatoFinal = tipo_formato === 'eliminacion_directa' ? 'eliminacion_directa' : 'liga';
   if (tipoFinal === 'externo' && !String(organizador || '').trim()) {
@@ -11382,10 +11655,10 @@ app.post('/api/torneos', authenticate, requireAnyModule('scoreboard_live', 'admi
   }
   try {
     const result = await pool.query(
-      `INSERT INTO torneos (nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, estado, tipo, tipo_formato, publicar_resultado_en_muro)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'activo', $10, $11, $12)
+      `INSERT INTO torneos (nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, estado, tipo, tipo_formato, publicar_resultado_en_muro, logo_url, categorias, mostrar_en_portada)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'activo', $10, $11, $12, $13, $14, $15)
        RETURNING *`,
-      [nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipoFinal, tipoFormatoFinal, publicar_resultado_en_muro !== false]
+      [nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipoFinal, tipoFormatoFinal, publicar_resultado_en_muro !== false, logo_url || null, categorias || null, mostrar_en_portada === true]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -11404,6 +11677,7 @@ app.put('/api/torneos/:id', authenticate, requireAnyModule('scoreboard_live', 'a
   const {
     estado, ganador, subcampeon, premios, publicar_resultado_en_muro,
     nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, tipo, tipo_formato, cantidad_equipos,
+    logo_url, categorias, mostrar_en_portada, costos, quinteto_publicado,
   } = req.body;
   try {
     const actual = (await pool.query('SELECT * FROM torneos WHERE id_torneo = $1', [req.params.id])).rows[0];
@@ -11446,6 +11720,11 @@ app.put('/api/torneos/:id', authenticate, requireAnyModule('scoreboard_live', 'a
         tipo = COALESCE($13, tipo),
         tipo_formato = COALESCE($14, tipo_formato),
         cantidad_equipos = COALESCE($15, cantidad_equipos),
+        logo_url = COALESCE($17, logo_url),
+        categorias = COALESCE($18, categorias),
+        mostrar_en_portada = COALESCE($19, mostrar_en_portada),
+        costos = COALESCE($20::jsonb, costos),
+        quinteto_publicado = COALESCE($21, quinteto_publicado),
         updated_at = NOW()
        WHERE id_torneo = $16
        RETURNING *`,
@@ -11454,6 +11733,9 @@ app.put('/api/torneos/:id', authenticate, requireAnyModule('scoreboard_live', 'a
         nombre_torneo || null, rama || null, categoria || null, fecha_inicio || null, fecha_fin || null,
         ubicacion || null, organizador || null, tipo || null, tipo_formato || null, cantidad_equipos || null,
         req.params.id,
+        logo_url ?? null, categorias ?? null, typeof mostrar_en_portada === 'boolean' ? mostrar_en_portada : null,
+        costos ? JSON.stringify(costos) : null,
+        typeof quinteto_publicado === 'boolean' ? quinteto_publicado : null,
       ]
     );
     if (estado === 'finalizado' && ganador) {
@@ -11635,10 +11917,12 @@ const publicarResultadoTorneoEnMuro = async (idTorneo) => {
 
 // GET: equipos reales (nombre + logo) registrados para un torneo. Pública,
 // mismo criterio que el resto de las rutas de lectura de torneos.
-app.get('/api/torneos/:id/equipos', async (req, res) => {
+app.get('/api/torneos/:id/equipos', authenticateOpcional, async (req, res) => {
   try {
+    const gestiona = await puedeGestionarTorneos(req.actor);
     const result = await pool.query(
-      `SELECT * FROM torneo_equipos WHERE id_torneo = $1 ORDER BY nombre_equipo ASC`,
+      `SELECT ${gestiona ? '*' : 'id_equipo, id_torneo, nombre_equipo, logo_url, id_club, categoria, es_del_club, color_primario, color_secundario'}
+       FROM torneo_equipos WHERE id_torneo = $1 ORDER BY categoria ASC, nombre_equipo ASC`,
       [req.params.id]
     );
     res.json(result.rows);
@@ -11651,17 +11935,17 @@ app.get('/api/torneos/:id/equipos', async (req, res) => {
 // POST: agregar/actualizar un equipo de un torneo. ON CONFLICT lo hace
 // idempotente ante un doble submit del formulario.
 app.post('/api/torneos/:id/equipos', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
-  const { nombre_equipo, logo_url, id_club } = req.body;
+  const { nombre_equipo, logo_url, id_club, categoria, es_del_club } = req.body;
   if (!String(nombre_equipo || '').trim()) {
     return res.status(400).json({ error: 'Falta el nombre del equipo.' });
   }
   try {
     const result = await pool.query(
-      `INSERT INTO torneo_equipos (id_torneo, nombre_equipo, logo_url, id_club)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (id_torneo, nombre_equipo) DO UPDATE SET logo_url = EXCLUDED.logo_url, id_club = EXCLUDED.id_club
+      `INSERT INTO torneo_equipos (id_torneo, nombre_equipo, logo_url, id_club, categoria, es_del_club)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (id_torneo, nombre_equipo, categoria) DO UPDATE SET logo_url = EXCLUDED.logo_url, id_club = EXCLUDED.id_club, es_del_club = EXCLUDED.es_del_club
        RETURNING *`,
-      [req.params.id, nombre_equipo.trim(), logo_url || null, id_club || null]
+      [req.params.id, nombre_equipo.trim(), logo_url || null, id_club || null, String(categoria || '').trim(), es_del_club === true]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -11683,6 +11967,602 @@ app.delete('/api/torneos/:id/equipos/:idEquipo', authenticate, requireAnyModule(
   } catch (err) {
     console.error('[DELETE /api/torneos/:id/equipos/:idEquipo]', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Inscripción de un equipo: nombre/logo/categoría y el seguimiento de pago.
+app.put('/api/torneos/:id/equipos/:idEquipo', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  const { nombre_equipo, logo_url, categoria, es_del_club, monto_inscripcion, monto_pagado, fecha_pago, nota_pago, color_primario, color_secundario } = req.body;
+  const colorValido = (c) => (c === undefined ? undefined : (/^#[0-9a-f]{6}$/i.test(String(c || '')) ? String(c).toLowerCase() : null));
+  const entero = (v) => (v === undefined || v === null || v === '' ? null : Math.max(0, Math.round(Number(v)) || 0));
+  try {
+    const result = await pool.query(
+      `UPDATE torneo_equipos SET
+         nombre_equipo = COALESCE($3, nombre_equipo),
+         logo_url = COALESCE($4, logo_url),
+         categoria = COALESCE($5, categoria),
+         es_del_club = COALESCE($6, es_del_club),
+         monto_inscripcion = CASE WHEN $7::boolean THEN $8::int ELSE monto_inscripcion END,
+         monto_pagado = COALESCE($9, monto_pagado),
+         fecha_pago = CASE WHEN $10::boolean THEN $11::date ELSE fecha_pago END,
+         nota_pago = COALESCE($12, nota_pago)
+       WHERE id_equipo = $1 AND id_torneo = $2
+       RETURNING *`,
+      [
+        req.params.idEquipo, req.params.id,
+        nombre_equipo ? String(nombre_equipo).trim() : null, logo_url ?? null,
+        categoria !== undefined ? String(categoria || '').trim() : null,
+        typeof es_del_club === 'boolean' ? es_del_club : null,
+        monto_inscripcion !== undefined, entero(monto_inscripcion),
+        entero(monto_pagado),
+        fecha_pago !== undefined, fecha_pago || null,
+        nota_pago ?? null,
+      ]
+    );
+    if (result.rows.length === 0) return res.status(404).json({ error: 'Equipo no encontrado en este torneo.' });
+    if (color_primario !== undefined || color_secundario !== undefined) {
+      // Un club tiene los mismos colores en todas sus categorías.
+      const colores = await pool.query(
+        `UPDATE torneo_equipos SET
+           color_primario = CASE WHEN $3::boolean THEN $4 ELSE color_primario END,
+           color_secundario = CASE WHEN $5::boolean THEN $6 ELSE color_secundario END
+         WHERE id_torneo = $1 AND LOWER(TRIM(nombre_equipo)) = LOWER(TRIM($2)) RETURNING *`,
+        [req.params.id, result.rows[0].nombre_equipo,
+          color_primario !== undefined, colorValido(color_primario) ?? null,
+          color_secundario !== undefined, colorValido(color_secundario) ?? null]
+      );
+      return res.json(colores.rows.find((r) => String(r.id_equipo) === String(req.params.idEquipo)) || result.rows[0]);
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Ya existe un equipo con ese nombre en esa categoría.' });
+    console.error('[PUT /api/torneos/:id/equipos/:idEquipo]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Muro del torneo (público, igual que el resto de lecturas de torneos): todo
+// lo que ve un deportista/staff que entra por el botón del torneo en la
+// portada. Sin datos de pago ni costos.
+app.get('/api/torneos/:id/muro', async (req, res) => {
+  try {
+    const torneo = (await pool.query(
+      `SELECT id_torneo, nombre_torneo, rama, categoria, categorias, fecha_inicio, fecha_fin, ubicacion, organizador,
+              estado, ganador, tipo_formato, logo_url, mostrar_en_portada, quinteto_publicado
+       FROM torneos WHERE id_torneo = $1`, [req.params.id]
+    )).rows[0];
+    if (!torneo) return res.status(404).json({ error: 'Torneo no encontrado.' });
+    const [equipos, partidos, fotos] = await Promise.all([
+      pool.query(`SELECT id_equipo, nombre_equipo, logo_url, categoria, es_del_club, color_primario, color_secundario FROM torneo_equipos WHERE id_torneo = $1 ORDER BY categoria, nombre_equipo`, [req.params.id]),
+      pool.query(
+        `SELECT id_partido, fecha_hora, hora_partido, cancha_sede, categoria, jornada, equipo_local, equipo_visitante,
+                logo_local_url, logo_visitante_url, pts_local, pts_visitante, estado_juego, link_transmision_vivo,
+                ronda_bracket, posicion_bracket, cuartos
+         FROM partidos_live WHERE id_torneo = $1 ORDER BY fecha_hora ASC NULLS LAST, id_partido ASC`, [req.params.id]),
+      pool.query(`SELECT id, jornada, titulo, url, created_at FROM torneo_fotos WHERE id_torneo = $1 ORDER BY created_at ASC`, [req.params.id]),
+    ]);
+    // Puntos de la mesa en vivo ya sumados en la BD (por partido, lado, cuarto y
+    // jugadora): de ahí salen los cuartos y las máximas anotadoras sin traer
+    // eventos_json completo.
+    const puntosMesa = (await pool.query(
+      `SELECT pl.id_partido, pl.categoria, pl.equipo_local, pl.equipo_visitante,
+              CASE WHEN e->>'equipo' = 'visita' THEN 'visita' ELSE 'local' END AS lado,
+              CASE WHEN e->>'periodo' ~ '^[0-9]+$' THEN (e->>'periodo')::int ELSE 1 END AS periodo,
+              NULLIF(TRIM(e->>'jugadorNombre'), '') AS jugador,
+              SUM(CASE WHEN e->>'valor' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (e->>'valor')::numeric ELSE 0 END)::int AS pts
+       FROM partidos_live pl,
+            jsonb_array_elements(CASE WHEN jsonb_typeof(pl.eventos_json) = 'array' THEN pl.eventos_json ELSE '[]'::jsonb END) e
+       WHERE pl.id_torneo = $1 AND pl.estado_juego IN ('finalizado', 'en_curso') AND e->>'tipo' = 'PUNTO'
+       GROUP BY 1, 2, 3, 4, 5, 6, 7`, [req.params.id]
+    )).rows;
+    const eventosDe = (idPartido) => puntosMesa.filter((r) => r.id_partido === idPartido)
+      .map((r) => ({ tipo: 'PUNTO', periodo: r.periodo, equipo: r.lado, valor: r.pts }));
+    const [avisos, mvpPartidos] = await Promise.all([
+      pool.query('SELECT id, texto, importante, created_at FROM torneo_avisos WHERE id_torneo = $1 ORDER BY created_at DESC LIMIT 20', [req.params.id]),
+      pool.query(
+        `SELECT DISTINCT ON (v.id_partido) v.id_partido, p.nombre, p.numero, e.nombre_equipo, COUNT(*) OVER (PARTITION BY v.id_partido, v.id_participante)::int AS votos
+         FROM torneo_mvp_partido v JOIN partidos_live pl ON pl.id_partido = v.id_partido
+         JOIN torneo_participantes p ON p.id = v.id_participante JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+         WHERE pl.id_torneo = $1 ORDER BY v.id_partido, votos DESC, p.nombre`, [req.params.id]
+      ),
+    ]);
+    const pronosticos = (await pool.query(
+      `SELECT pr.id_partido, pr.lado, COUNT(*)::int AS n FROM torneo_pronosticos pr
+       JOIN partidos_live pl ON pl.id_partido = pr.id_partido WHERE pl.id_torneo = $1 GROUP BY 1, 2`, [req.params.id]
+    )).rows.reduce((acc, r) => { (acc[r.id_partido] ||= { local: 0, visita: 0 })[r.lado] = r.n; return acc; }, {});
+    res.json({
+      torneo,
+      equipos: equipos.rows,
+      partidos: partidos.rows.map((p) => ({ ...p, cuartos: cuartosDelPartido(p.cuartos, eventosDe(p.id_partido)) })),
+      anotadoras: maximasAnotadoras(puntosMesa),
+      avisos: avisos.rows,
+      mvp_partidos: Object.fromEntries(mvpPartidos.rows.map(({ id_partido: idP, ...r }) => [idP, r])),
+      fotos: fotos.rows,
+      posiciones: calcularPosiciones(partidos.rows),
+      pronosticos,
+      // Al público solo va el resultado, no el detalle de votos.
+      quinteto: torneo.quinteto_publicado
+        ? Object.fromEntries(Object.entries(await quintetoConNombres(req.params.id)).map(([cat, { quinteto, mvp }]) => [cat, { quinteto, mvp }]))
+        : null,
+    });
+  } catch (err) {
+    console.error('[GET /api/torneos/:id/muro]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Resultado de la votación con nombre/equipo de cada elegida.
+const quintetoConNombres = async (idTorneo) => {
+  const votos = (await pool.query('SELECT categoria, votos FROM torneo_votos WHERE id_torneo = $1', [idTorneo])).rows;
+  const conteo = contarVotos(votos);
+  const ids = new Set();
+  Object.values(conteo).forEach((c) => Object.values(c.detalle).flat().forEach((r) => ids.add(r.id)));
+  const personas = ids.size ? (await pool.query(
+    `SELECT p.id, p.nombre, p.numero, e.nombre_equipo, e.logo_url FROM torneo_participantes p
+     JOIN torneo_equipos e ON e.id_equipo = p.id_equipo WHERE p.id = ANY($1::int[])`, [[...ids]]
+  )).rows : [];
+  const porId = new Map(personas.map((p) => [p.id, p]));
+  const conNombre = (r) => (r ? { ...r, ...(porId.get(r.id) || { nombre: '(ya no inscrita)' }) } : null);
+  return Object.fromEntries(Object.entries(conteo).map(([cat, c]) => [cat, {
+    votantes: c.votantes,
+    quinteto: Object.fromEntries(Object.entries(c.quinteto).map(([pos, r]) => [pos, conNombre(r)])),
+    mvp: conNombre(c.mvp),
+    detalle: Object.fromEntries(Object.entries(c.detalle).map(([campo, lista]) => [campo, lista.map(conNombre)])),
+  }]));
+};
+
+// ---------- Acceso de deportistas y staff: club + RUT ----------
+app.post('/api/torneos/:id/acceso', accesoTorneoRateLimiter, async (req, res) => {
+  const rut = normalizarRut(req.body?.rut);
+  const club = String(req.body?.club || '').trim().toLowerCase();
+  if (!validarRutChileno(rut) || !club) return res.status(400).json({ error: 'Elige tu club e ingresa un RUT válido.' });
+  try {
+    const torneo = (await pool.query('SELECT id_torneo, estado FROM torneos WHERE id_torneo = $1', [req.params.id])).rows[0];
+    if (!torneo) return res.status(404).json({ error: 'Torneo no encontrado.' });
+    const participaciones = (await participacionesDe(req.params.id, rut))
+      .filter((p) => p.nombre_equipo.trim().toLowerCase() === club);
+    if (participaciones.length === 0) {
+      return res.status(403).json({ error: 'Ese RUT no está en el plantel de ese club. Pide a tu entrenador o al club que te agregue.' });
+    }
+    res.json({ token: firmarTokenTorneo(req.params.id, rut), nombre: participaciones[0].nombre, participaciones });
+  } catch (err) {
+    console.error('[POST /api/torneos/:id/acceso]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/torneos/:id/mi-sesion', authTorneo, (req, res) => res.json(req.participante));
+
+// ---------- Plantel (admin) ----------
+app.get('/api/torneos/:id/participantes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  try {
+    res.json((await pool.query(
+      `SELECT p.*, e.nombre_equipo, e.categoria FROM torneo_participantes p JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+       WHERE p.id_torneo = $1 ORDER BY e.categoria, e.nombre_equipo, p.tipo DESC, p.nombre`, [req.params.id]
+    )).rows);
+  } catch (err) {
+    console.error('[GET /api/torneos/:id/participantes]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Importa la planilla por categoría (filas ya leídas en el navegador). Crea
+// los equipos que falten; filas con RUT inválido se informan y se saltan.
+app.post('/api/torneos/:id/importar-participantes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  const { filas, reemplazar } = req.body;
+  if (!Array.isArray(filas) || filas.length === 0 || filas.length > 2000) return res.status(400).json({ error: 'No hay filas para importar.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (!(await client.query('SELECT 1 FROM torneos WHERE id_torneo = $1', [req.params.id])).rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Torneo no encontrado.' });
+    }
+    if (reemplazar) await client.query('DELETE FROM torneo_participantes WHERE id_torneo = $1', [req.params.id]);
+    const equipos = new Map((await client.query('SELECT * FROM torneo_equipos WHERE id_torneo = $1', [req.params.id])).rows
+      .map((e) => [`${e.categoria}|${e.nombre_equipo.toLowerCase()}`, e]));
+    const errores = [];
+    let importados = 0;
+    for (const [i, f] of filas.entries()) {
+      const categoria = String(f.categoria || '').trim();
+      const nombreEquipo = String(f.equipo || '').trim();
+      if (!nombreEquipo) { errores.push(`Fila ${f.fila || i + 1}: falta el equipo.`); continue; }
+      const k = `${categoria}|${nombreEquipo.toLowerCase()}`;
+      if (!equipos.has(k)) {
+        equipos.set(k, (await client.query(
+          `INSERT INTO torneo_equipos (id_torneo, nombre_equipo, categoria, es_del_club) VALUES ($1, $2, $3, $4) RETURNING *`,
+          [req.params.id, nombreEquipo, categoria, esNuestroClubServidor(nombreEquipo)]
+        )).rows[0]);
+      }
+      try {
+        await client.query('SAVEPOINT fila');
+        await guardarParticipante(client, req.params.id, equipos.get(k).id_equipo, f);
+        await client.query('RELEASE SAVEPOINT fila');
+        importados += 1;
+      } catch (e) {
+        await client.query('ROLLBACK TO SAVEPOINT fila');
+        if (!e.status) throw e;
+        errores.push(`${f.hoja ? `${f.hoja} ` : ''}fila ${f.fila || i + 1}: ${e.message}`);
+      }
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, importados, errores });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[POST /api/torneos/:id/importar-participantes]', err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
+  }
+});
+
+app.post('/api/torneos/:id/participantes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  try {
+    const equipo = (await pool.query('SELECT id_equipo FROM torneo_equipos WHERE id_equipo = $1 AND id_torneo = $2', [req.body.id_equipo, req.params.id])).rows[0];
+    if (!equipo) return res.status(404).json({ error: 'Equipo no encontrado en este torneo.' });
+    res.status(201).json(await guardarParticipante(pool, req.params.id, equipo.id_equipo, req.body));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('[POST /api/torneos/:id/participantes]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/torneos/:id/participantes/:idPart', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  try {
+    await pool.query('DELETE FROM torneo_participantes WHERE id = $1 AND id_torneo = $2', [req.params.idPart, req.params.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[DELETE /api/torneos/:id/participantes/:idPart]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------- Planilla del propio equipo (staff del torneo) ----------
+const equiposDondeEsStaff = (req) => new Set(req.participante.participaciones.filter((p) => p.tipo === 'staff').map((p) => p.id_equipo));
+
+app.get('/api/torneos/:id/mi-equipo', authTorneo, async (req, res) => {
+  try {
+    const ids = [...new Set(req.participante.participaciones.map((p) => p.id_equipo))];
+    const staff = equiposDondeEsStaff(req);
+    // El plantel (con RUT) solo lo ve el staff; la deportista ve nombres y números.
+    const filas = (await pool.query(
+      `SELECT p.id, p.id_equipo, p.rut, p.nombre, p.tipo, p.numero, p.posicion, p.cargo, e.nombre_equipo, e.categoria
+       FROM torneo_participantes p JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+       WHERE p.id_torneo = $1 AND p.id_equipo = ANY($2::int[]) ORDER BY e.categoria, p.tipo DESC, p.numero NULLS LAST, p.nombre`,
+      [req.params.id, ids]
+    )).rows.map((f) => (staff.has(f.id_equipo) ? f : { ...f, rut: undefined }));
+    res.json(filas);
+  } catch (err) {
+    console.error('[GET /api/torneos/:id/mi-equipo]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/torneos/:id/mi-equipo/:idEquipo', authTorneo, async (req, res) => {
+  if (!equiposDondeEsStaff(req).has(Number(req.params.idEquipo))) return res.status(403).json({ error: 'Solo el staff de este equipo puede editar su planilla.' });
+  try {
+    res.status(201).json(await guardarParticipante(pool, req.params.id, Number(req.params.idEquipo), req.body));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    console.error('[POST /api/torneos/:id/mi-equipo/:idEquipo]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/torneos/:id/mi-equipo/:idEquipo/:idPart', authTorneo, async (req, res) => {
+  if (!equiposDondeEsStaff(req).has(Number(req.params.idEquipo))) return res.status(403).json({ error: 'Solo el staff de este equipo puede editar su planilla.' });
+  try {
+    const borrado = await pool.query(
+      `DELETE FROM torneo_participantes WHERE id = $1 AND id_equipo = $2 AND id_torneo = $3 AND rut <> $4 RETURNING id`,
+      [req.params.idPart, req.params.idEquipo, req.params.id, req.participante.rut]
+    );
+    if (!borrado.rowCount) return res.status(404).json({ error: 'No se encontró (no puedes quitarte a ti mismo).' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[DELETE /api/torneos/:id/mi-equipo]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------- Pronóstico "¿quién gana?" ----------
+// Votan participantes (por RUT) y público (por un id de dispositivo); se
+// puede cambiar hasta que el partido empiece.
+app.post('/api/torneos/:id/partidos/:idPartido/pronostico', pronosticoRateLimiter, async (req, res) => {
+  const lado = req.body?.lado === 'visita' ? 'visita' : req.body?.lado === 'local' ? 'local' : null;
+  const sesion = leerTokenTorneo(req);
+  const dispositivo = String(req.body?.dispositivo || '');
+  const votante = sesion && String(sesion.t) === String(req.params.id)
+    ? `rut:${sesion.rut}`
+    : (/^[a-z0-9-]{16,64}$/i.test(dispositivo) ? `disp:${dispositivo}` : null);
+  if (!lado || !votante) return res.status(400).json({ error: 'Voto inválido.' });
+  try {
+    const partido = (await pool.query('SELECT estado_juego FROM partidos_live WHERE id_partido = $1 AND id_torneo = $2', [req.params.idPartido, req.params.id])).rows[0];
+    if (!partido) return res.status(404).json({ error: 'Partido no encontrado.' });
+    if ((partido.estado_juego || 'pendiente') !== 'pendiente') return res.status(409).json({ error: 'El partido ya empezó: los pronósticos están cerrados.' });
+    await pool.query(
+      `INSERT INTO torneo_pronosticos (id_partido, votante, lado) VALUES ($1, $2, $3)
+       ON CONFLICT (id_partido, votante) DO UPDATE SET lado = EXCLUDED.lado, created_at = NOW()`,
+      [req.params.idPartido, votante, lado]
+    );
+    const conteo = (await pool.query('SELECT lado, COUNT(*)::int AS n FROM torneo_pronosticos WHERE id_partido = $1 GROUP BY lado', [req.params.idPartido])).rows
+      .reduce((acc, r) => ({ ...acc, [r.lado]: r.n }), { local: 0, visita: 0 });
+    res.json(conteo);
+  } catch (err) {
+    console.error('[POST pronostico]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Ranking de pronosticadores: solo quienes entraron con su RUT (los votos
+// anónimos por dispositivo cuentan en el porcentaje, no en el ranking).
+app.get('/api/torneos/:id/ranking-pronosticos', authTorneo, async (req, res) => {
+  try {
+    const votos = (await pool.query(
+      `SELECT pr.votante, pr.lado, pl.pts_local, pl.pts_visitante
+       FROM torneo_pronosticos pr JOIN partidos_live pl ON pl.id_partido = pr.id_partido
+       WHERE pl.id_torneo = $1 AND pl.estado_juego = 'finalizado' AND pr.votante LIKE 'rut:%'`, [req.params.id]
+    )).rows;
+    const ranking = rankingPronosticos(votos);
+    const ruts = ranking.map((r) => r.votante.slice(4));
+    const personas = ruts.length ? (await pool.query(
+      `SELECT DISTINCT ON (p.rut) p.rut, p.nombre, e.nombre_equipo FROM torneo_participantes p
+       JOIN torneo_equipos e ON e.id_equipo = p.id_equipo WHERE p.id_torneo = $1 AND p.rut = ANY($2::text[]) ORDER BY p.rut, e.categoria`,
+      [req.params.id, ruts]
+    )).rows : [];
+    const porRut = new Map(personas.map((p) => [p.rut, p]));
+    const filas = ranking.map((r) => {
+      const persona = porRut.get(r.votante.slice(4));
+      return { aciertos: r.aciertos, jugados: r.jugados, nombre: persona?.nombre || 'Participante', equipo: persona?.nombre_equipo || '', yo: r.votante === `rut:${req.participante.rut}` };
+    }).filter((f) => f.nombre !== 'Participante');
+    res.json({ top: filas.slice(0, 15), yo: filas.find((f) => f.yo) || null, posicion: filas.findIndex((f) => f.yo) + 1 || null });
+  } catch (err) {
+    console.error('[GET ranking-pronosticos]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------- Quinteto ideal + MVP (vota el staff, nunca a su propio equipo) ----------
+app.get('/api/torneos/:id/votacion', authTorneo, async (req, res) => {
+  try {
+    const categorias = [...new Set(req.participante.participaciones.filter((p) => p.tipo === 'staff').map((p) => p.categoria))];
+    const salida = [];
+    for (const categoria of categorias) {
+      const propios = req.participante.participaciones.filter((p) => p.categoria === categoria).map((p) => p.id_equipo);
+      const elegibles = (await pool.query(
+        `SELECT p.id, p.nombre, p.numero, p.posicion, e.nombre_equipo FROM torneo_participantes p
+         JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+         WHERE p.id_torneo = $1 AND e.categoria = $2 AND p.tipo = 'jugador' AND NOT (p.id_equipo = ANY($3::int[]))
+         ORDER BY e.nombre_equipo, p.nombre`, [req.params.id, categoria, propios]
+      )).rows;
+      const mio = (await pool.query('SELECT votos FROM torneo_votos WHERE id_torneo = $1 AND categoria = $2 AND rut_votante = $3', [req.params.id, categoria, req.participante.rut])).rows[0];
+      salida.push({ categoria, elegibles, votos: mio?.votos || {} });
+    }
+    res.json(salida);
+  } catch (err) {
+    console.error('[GET votacion]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/torneos/:id/votacion', authTorneo, async (req, res) => {
+  const categoria = String(req.body?.categoria || '');
+  const votosIn = req.body?.votos || {};
+  const propias = req.participante.participaciones.filter((p) => p.categoria === categoria);
+  if (!propias.some((p) => p.tipo === 'staff')) return res.status(403).json({ error: 'Solo el staff de un equipo de esta categoría puede votar.' });
+  try {
+    const torneo = (await pool.query('SELECT quinteto_publicado FROM torneos WHERE id_torneo = $1', [req.params.id])).rows[0];
+    if (torneo?.quinteto_publicado) return res.status(409).json({ error: 'La votación ya cerró: el quinteto fue publicado.' });
+    const ids = CAMPOS_VOTO.map((c) => Number(votosIn[c]) || null);
+    const quinteto = ids.slice(0, POSICIONES_QUINTETO.length).filter(Boolean);
+    if (new Set(quinteto).size !== quinteto.length) return res.status(400).json({ error: 'No puedes repetir una jugadora en dos posiciones.' });
+    const validos = new Set((await pool.query(
+      `SELECT p.id FROM torneo_participantes p JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+       WHERE p.id_torneo = $1 AND e.categoria = $2 AND p.tipo = 'jugador' AND p.id = ANY($3::int[]) AND NOT (p.id_equipo = ANY($4::int[]))`,
+      [req.params.id, categoria, ids.filter(Boolean), propias.map((p) => p.id_equipo)]
+    )).rows.map((r) => r.id));
+    if (ids.some((id) => id && !validos.has(id))) return res.status(400).json({ error: 'Solo puedes votar por jugadoras de otros equipos de tu categoría.' });
+    const votos = Object.fromEntries(CAMPOS_VOTO.map((c, i) => [c, ids[i]]).filter(([, id]) => id));
+    await pool.query(
+      `INSERT INTO torneo_votos (id_torneo, categoria, rut_votante, votos) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id_torneo, categoria, rut_votante) DO UPDATE SET votos = EXCLUDED.votos, updated_at = NOW()`,
+      [req.params.id, categoria, req.participante.rut, JSON.stringify(votos)]
+    );
+    res.json({ ok: true, votos });
+  } catch (err) {
+    console.error('[POST votacion]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/torneos/:id/votacion/resultados', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  try {
+    res.json(await quintetoConNombres(req.params.id));
+  } catch (err) {
+    console.error('[GET votacion/resultados]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Fotos por jornada: una imagen subida (assets) o un enlace a un álbum
+// (Drive/Google Fotos) para descargar la jornada completa.
+app.post('/api/torneos/:id/fotos', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  const { jornada, titulo, url } = req.body;
+  if (!/^(https?:\/\/|\/api\/logo-assets\/file\/)/i.test(String(url || '').trim())) {
+    return res.status(400).json({ error: 'Falta la foto o el enlace (debe empezar con https://).' });
+  }
+  try {
+    const result = await pool.query(
+      `INSERT INTO torneo_fotos (id_torneo, jornada, titulo, url) VALUES ($1, $2, $3, $4) RETURNING *`,
+      [req.params.id, String(jornada || '').trim() || null, String(titulo || '').trim() || null, String(url).trim()]
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (err) {
+    console.error('[POST /api/torneos/:id/fotos]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------- Avisos del torneo (los publica quien gestiona torneos) ----------
+app.post('/api/torneos/:id/avisos', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  const texto = String(req.body?.texto || '').trim().slice(0, 500);
+  if (!texto) return res.status(400).json({ error: 'Escribe el aviso.' });
+  try {
+    const r = await pool.query(
+      'INSERT INTO torneo_avisos (id_torneo, texto, importante, autor) VALUES ($1, $2, $3, $4) RETURNING id, texto, importante, created_at',
+      [req.params.id, texto, req.body?.importante === true, req.actor?.rut || null]
+    );
+    res.status(201).json(r.rows[0]);
+  } catch (err) {
+    console.error('[POST avisos torneo]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/torneos/:id/avisos/:idAviso', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  try {
+    const r = await pool.query('DELETE FROM torneo_avisos WHERE id = $1 AND id_torneo = $2', [req.params.idAviso, req.params.id]);
+    if (!r.rowCount) return res.status(404).json({ error: 'Aviso no encontrado.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[DELETE avisos torneo]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------- "Jugadora del partido": votan quienes entraron con su RUT ----------
+// Candidatas: jugadoras de los dos equipos del partido (por nombre + categoría).
+const candidatasMvpPartido = async (idTorneo, idPartido) => {
+  const partido = (await pool.query(
+    'SELECT id_partido, estado_juego, categoria, equipo_local, equipo_visitante FROM partidos_live WHERE id_partido = $1 AND id_torneo = $2',
+    [idPartido, idTorneo]
+  )).rows[0];
+  if (!partido) return { partido: null, candidatas: [] };
+  const candidatas = (await pool.query(
+    `SELECT p.id, p.rut, p.nombre, p.numero, e.nombre_equipo FROM torneo_participantes p JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
+     WHERE p.id_torneo = $1 AND p.tipo = 'jugador'
+       AND LOWER(TRIM(e.categoria)) = LOWER(TRIM(COALESCE($2, e.categoria)))
+       AND LOWER(TRIM(e.nombre_equipo)) IN (LOWER(TRIM($3)), LOWER(TRIM($4)))
+     ORDER BY e.nombre_equipo, p.numero NULLS LAST, p.nombre`,
+    [idTorneo, partido.categoria || null, partido.equipo_local, partido.equipo_visitante]
+  )).rows;
+  return { partido, candidatas };
+};
+
+app.get('/api/torneos/:id/partidos/:idPartido/mvp', authTorneo, async (req, res) => {
+  try {
+    const { partido, candidatas } = await candidatasMvpPartido(req.params.id, req.params.idPartido);
+    if (!partido) return res.status(404).json({ error: 'Partido no encontrado.' });
+    const mio = (await pool.query('SELECT id_participante FROM torneo_mvp_partido WHERE id_partido = $1 AND rut_votante = $2', [req.params.idPartido, req.participante.rut])).rows[0];
+    res.json({
+      candidatas: candidatas.filter((c) => c.rut !== req.participante.rut).map(({ rut, ...c }) => c),
+      mi_voto: mio?.id_participante || null,
+    });
+  } catch (err) {
+    console.error('[GET mvp partido]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/torneos/:id/partidos/:idPartido/mvp', authTorneo, async (req, res) => {
+  try {
+    const { partido, candidatas } = await candidatasMvpPartido(req.params.id, req.params.idPartido);
+    if (!partido) return res.status(404).json({ error: 'Partido no encontrado.' });
+    if (partido.estado_juego !== 'finalizado') return res.status(409).json({ error: 'Se vota cuando el partido termina.' });
+    const elegida = candidatas.find((c) => String(c.id) === String(req.body?.id_participante));
+    if (!elegida) return res.status(400).json({ error: 'Elige una jugadora de este partido.' });
+    if (elegida.rut === req.participante.rut) return res.status(400).json({ error: 'No puedes votar por ti misma.' });
+    await pool.query(
+      `INSERT INTO torneo_mvp_partido (id_partido, rut_votante, id_participante) VALUES ($1, $2, $3)
+       ON CONFLICT (id_partido, rut_votante) DO UPDATE SET id_participante = EXCLUDED.id_participante, created_at = NOW()`,
+      [req.params.idPartido, req.participante.rut, elegida.id]
+    );
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[POST mvp partido]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/torneos/:id/fotos/:idFoto', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  try {
+    await pool.query(`DELETE FROM torneo_fotos WHERE id = $1 AND id_torneo = $2`, [req.params.idFoto, req.params.id]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[DELETE /api/torneos/:id/fotos/:idFoto]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Importa el fixture (filas ya leídas del Excel en el navegador). Crea los
+// equipos que falten por categoría y agrega los partidos, todo o nada.
+// reemplazar=true borra antes los partidos aún no jugados del torneo.
+app.post('/api/torneos/:id/importar-fixture', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
+  const { partidos, reemplazar } = req.body;
+  if (!Array.isArray(partidos) || partidos.length === 0 || partidos.length > 500) {
+    return res.status(400).json({ error: 'No hay partidos para importar.' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const torneo = (await client.query('SELECT * FROM torneos WHERE id_torneo = $1', [req.params.id])).rows[0];
+    if (!torneo) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Torneo no encontrado.' });
+    }
+    if (reemplazar) {
+      await client.query(`DELETE FROM partidos_live WHERE id_torneo = $1 AND COALESCE(estado_juego, 'pendiente') <> 'finalizado'`, [req.params.id]);
+    }
+    const equipos = new Map((await client.query('SELECT * FROM torneo_equipos WHERE id_torneo = $1', [req.params.id])).rows
+      .map((e) => [`${e.categoria}|${e.nombre_equipo.toLowerCase()}`, e]));
+    // Los cruces de definición ("1° U-13") se completan al cerrar la fase: no son equipos reales.
+    const esPlaceholder = (n) => /^\d+\s*°/.test(n);
+    const equipoDe = async (nombre, categoria) => {
+      if (!nombre || esPlaceholder(nombre)) return null;
+      const k = `${categoria}|${nombre.toLowerCase()}`;
+      if (!equipos.has(k)) {
+        const fila = (await client.query(
+          `INSERT INTO torneo_equipos (id_torneo, nombre_equipo, categoria, es_del_club) VALUES ($1, $2, $3, $4) RETURNING *`,
+          [req.params.id, nombre, categoria, esNuestroClubServidor(nombre)]
+        )).rows[0];
+        equipos.set(k, fila);
+      }
+      return equipos.get(k);
+    };
+    let creados = 0;
+    for (const p of partidos) {
+      const categoria = String(p.categoria || torneo.categoria || '').trim();
+      const local = String(p.equipo_local || '').trim();
+      const visita = String(p.equipo_visitante || '').trim();
+      if (!local || !visita) continue;
+      const eqL = await equipoDe(local, categoria);
+      const eqV = await equipoDe(visita, categoria);
+      const jugado = Number.isFinite(Number(p.pts_local)) && Number.isFinite(Number(p.pts_visitante)) && p.pts_local !== '' && p.pts_visitante !== '' && p.pts_local != null && p.pts_visitante != null;
+      await client.query(
+        `INSERT INTO partidos_live
+          (id_torneo, torneo_nombre, torneo_logo_url, fecha_hora, hora_partido, cancha_sede, rama, categoria, categoria_rama, jornada,
+           equipo_local, equipo_visitante, logo_local_url, logo_visitante_url, id_equipo_local, id_equipo_visitante,
+           estado_juego, pts_local, pts_visitante, link_transmision_vivo, publicado)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,true)`,
+        [
+          req.params.id, torneo.nombre_torneo, torneo.logo_url || null,
+          p.fecha_hora || null, p.hora_partido || null, p.cancha_sede || torneo.ubicacion || null,
+          torneo.rama || 'Mixta', categoria, `${torneo.rama || 'Mixta'}-${categoria}`, String(p.jornada || '').trim() || null,
+          local, visita, eqL?.logo_url || null, eqV?.logo_url || null, eqL?.id_equipo || null, eqV?.id_equipo || null,
+          jugado ? 'finalizado' : 'pendiente', jugado ? Number(p.pts_local) : 0, jugado ? Number(p.pts_visitante) : 0,
+          p.link_transmision_vivo || null,
+        ]
+      );
+      creados += 1;
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, partidos: creados, equipos: equipos.size });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[POST /api/torneos/:id/importar-fixture]', err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    client.release();
   }
 });
 

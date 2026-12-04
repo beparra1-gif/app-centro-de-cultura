@@ -757,6 +757,14 @@ const createSchema = async () => {
       )
     `);
     console.log('✅ Tabla torneos creada');
+    // Torneo con portada, logo, varias categorías y costos (el resto: ensureTorneoEquiposTable en server.js).
+    await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS logo_url TEXT`);
+    await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS categorias TEXT`);
+    await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS mostrar_en_portada BOOLEAN NOT NULL DEFAULT false`);
+    await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS quinteto_publicado BOOLEAN NOT NULL DEFAULT false`);
+    await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS cuartos JSONB`);
+    await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS costos JSONB`);
+    await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS jornada VARCHAR(60)`);
 
     // Tabla: caja_evento_kiosco (Movimientos de caja en eventos)
     await pool.query(`

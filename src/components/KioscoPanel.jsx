@@ -1202,8 +1202,8 @@ function KioscoPanel({ nombreResponsable = '' }) {
               <button className="btn-secondary" style={{ width: 'auto', padding: '8px 14px', fontSize: '12px' }} onClick={() => { setAnaliticaDesde(inicioMesISO()); setAnaliticaHasta(hoyISO()); }}>Este Mes</button>
             </div>
             <div style={{ display: 'flex', gap: '10px' }}>
-              <input type="date" className="form-input" value={analiticaDesde} onChange={(e) => setAnaliticaDesde(e.target.value)} />
-              <input type="date" className="form-input" value={analiticaHasta} onChange={(e) => setAnaliticaHasta(e.target.value)} />
+              <input type="date" className="form-input" style={{ flex: 1, minWidth: 0 }} aria-label="Desde" value={analiticaDesde} onChange={(e) => setAnaliticaDesde(e.target.value)} />
+              <input type="date" className="form-input" style={{ flex: 1, minWidth: 0 }} aria-label="Hasta" value={analiticaHasta} onChange={(e) => setAnaliticaHasta(e.target.value)} />
             </div>
           </div>
 

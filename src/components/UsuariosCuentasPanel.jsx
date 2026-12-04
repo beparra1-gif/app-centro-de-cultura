@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Eye, FileText, History, Link2, Lock, Megaphone, Plus, Search, ShieldCheck, User, Users } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Eye, FileText, History, Link2, Lock, Megaphone, Pencil, Plus, Search, Settings, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
@@ -63,6 +64,8 @@ export default function UsuariosCuentasPanel({
   // distintas que antes vivían mezcladas en una sola lista/filtro — separadas
   // en dos pestañas para que cada una tenga sus propios filtros relevantes.
   const [vistaUsuarios, setVistaUsuarios] = useState('deportistas');
+  // Fila con el menú "Configurar" abierto (uno a la vez).
+  const [menuAccionesId, setMenuAccionesId] = useState(null);
   const [filtroUsuariosTexto, setFiltroUsuariosTexto] = useState('');
   const [filtroCuentasTexto, setFiltroCuentasTexto] = useState('');
   // Se recuerda en este dispositivo.
@@ -406,76 +409,75 @@ export default function UsuariosCuentasPanel({
                 : `${u.raw.correo || '-'} · ${u.raw.rut || '-'} · ${(u.raw.rol || 'sin rol').toUpperCase()}`}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            {sinApoderado && (
-              <button
-                className="btn-secondary"
-                style={{ width: 'auto' }}
-                onClick={() => {
-                  setAsignandoApoderadoRut(mostrandoAsignar ? null : u.raw.rut_jugador);
-                  setCorreoApoderadoParaAsignar('');
-                }}
-              >
-                {mostrandoAsignar ? 'Cancelar' : 'Asignar apoderado'}
-              </button>
-            )}
-            {u.tipo === 'cuenta' && (esAdmin || esSuperAdmin) && (
-              <select
-                className="form-input uc-perfil-rapido"
-                aria-label={`Perfil de ${u.nombre}`}
-                value={perfilBaseParaSelector(u.raw.rol || u.raw.perfil_principal)}
-                onChange={(e) => cambiarPerfilRapido(u.raw, e.target.value)}
-              >
-                {PERFIL_UNICO_OPTIONS.filter((o) => esSuperAdmin || o.value !== 'super_admin').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            )}
+          <div className="uc-acciones">
             <button type="button" className="btn-secondary" style={{ width: 'auto' }} onClick={() => setFichaPersona({ tipo: u.tipo, raw: u.raw })}>
               <Eye size={13} /> Ver ficha
             </button>
-            <button className="btn-modificar" onClick={() => iniciarEdicion(u)}>
-              Modificar
+            {/* Un solo botón con menú: la fila de 5 botones se deformaba en pantallas chicas. */}
+            <button
+              type="button"
+              className="btn-modificar"
+              aria-haspopup="menu"
+              aria-expanded={menuAccionesId === u.id}
+              onClick={() => setMenuAccionesId(menuAccionesId === u.id ? null : u.id)}
+            >
+              <Settings size={13} /> Configurar
             </button>
-            {u.tipo === 'cuenta' && (esAdmin || esSuperAdmin) && (
-              <button
-                className="btn-secondary"
-                style={{ width: 'auto' }}
-                onClick={() => resetearClaveDesdeLista(u.raw)}
-                disabled={reseteandoClaveId === u.raw.id}
-              >
-                <Lock size={13} /> {reseteandoClaveId === u.raw.id ? 'Generando...' : 'Código de acceso'}
-              </button>
-            )}
-            {u.tipo === 'jugador' && (esAdmin || esSuperAdmin) && (
-              cuentaPropiaJugador ? (
-                <button
-                  className="btn-secondary"
-                  style={{ width: 'auto' }}
-                  onClick={() => resetearClaveDesdeLista(cuentaPropiaJugador)}
-                  disabled={reseteandoClaveId === cuentaPropiaJugador.id}
-                >
-                  <Lock size={13} /> {reseteandoClaveId === cuentaPropiaJugador.id ? 'Generando...' : 'Código de acceso'}
-                </button>
-              ) : (
-                <span style={{ fontSize: '10px', fontWeight: '800', padding: '3px 8px', borderRadius: 'var(--radius-pill)', color: 'var(--texto-secundario)', background: 'rgba(120,120,128,0.12)' }}>
-                  Sin cuenta propia
-                </span>
-              )
-            )}
-            {esSuperAdmin && (
-              <button
-                className="btn-secondary"
-                style={{
-                  width: 'auto',
-                  background: 'rgba(255,59,48,0.12)',
-                  borderColor: 'rgba(255,59,48,0.36)',
-                  color: '#b00020',
-                  fontWeight: '800',
-                }}
-                onClick={() => eliminarUsuarioDefinitivo(u)}
-                disabled={eliminandoUsuarioId === u.id}
-              >
-                {eliminandoUsuarioId === u.id ? 'Borrando...' : 'Borrar definitivo'}
-              </button>
+            {/* Portal: dentro del listado el menú quedaba recortado/tapado por la tarjeta siguiente. */}
+            {menuAccionesId === u.id && createPortal(
+              <>
+                <button type="button" className="uc-menu-fondo" aria-label="Cerrar menú" onClick={() => setMenuAccionesId(null)} />
+                <div className="uc-menu" role="menu" aria-label={`Configurar ${u.nombre}`} onKeyDown={(e) => { if (e.key === 'Escape') setMenuAccionesId(null); }}>
+                  <strong className="uc-menu-titulo">{u.nombre}</strong>
+                  {u.tipo === 'cuenta' && (esAdmin || esSuperAdmin) && (
+                    <label style={{ fontSize: '12px', fontWeight: 800, color: 'var(--texto-secundario)', padding: '4px 10px' }}>
+                      Perfil
+                      <select
+                        className="form-input uc-perfil-rapido"
+                        aria-label={`Perfil de ${u.nombre}`}
+                        value={perfilBaseParaSelector(u.raw.rol || u.raw.perfil_principal)}
+                        onChange={(e) => { cambiarPerfilRapido(u.raw, e.target.value); setMenuAccionesId(null); }}
+                      >
+                        {PERFIL_UNICO_OPTIONS.filter((o) => esSuperAdmin || o.value !== 'super_admin').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <button type="button" role="menuitem" autoFocus onClick={() => { setMenuAccionesId(null); iniciarEdicion(u); }}>
+                    <Pencil size={15} /> Modificar datos
+                  </button>
+                  {sinApoderado && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuAccionesId(null);
+                        setAsignandoApoderadoRut(mostrandoAsignar ? null : u.raw.rut_jugador);
+                        setCorreoApoderadoParaAsignar('');
+                      }}
+                    >
+                      <Link2 size={15} /> {mostrandoAsignar ? 'Cancelar asignación' : 'Asignar apoderado'}
+                    </button>
+                  )}
+                  {(esAdmin || esSuperAdmin) && (u.tipo === 'cuenta' || cuentaPropiaJugador) && (() => {
+                    const cuenta = u.tipo === 'cuenta' ? u.raw : cuentaPropiaJugador;
+                    return (
+                      <button type="button" role="menuitem" disabled={reseteandoClaveId === cuenta.id} onClick={() => { setMenuAccionesId(null); resetearClaveDesdeLista(cuenta); }}>
+                        <Lock size={15} /> {reseteandoClaveId === cuenta.id ? 'Generando...' : 'Código de acceso'}
+                      </button>
+                    );
+                  })()}
+                  {u.tipo === 'jugador' && (esAdmin || esSuperAdmin) && !cuentaPropiaJugador && (
+                    <span style={{ fontSize: '12px', color: 'var(--texto-secundario)', padding: '6px 10px' }}>Sin cuenta propia (no tiene código de acceso)</span>
+                  )}
+                  {esSuperAdmin && (
+                    <button type="button" role="menuitem" className="peligro" disabled={eliminandoUsuarioId === u.id} onClick={() => { setMenuAccionesId(null); eliminarUsuarioDefinitivo(u); }}>
+                      <Trash2 size={15} /> {eliminandoUsuarioId === u.id ? 'Borrando...' : 'Borrar definitivo'}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setMenuAccionesId(null)} style={{ justifyContent: 'center', color: 'var(--texto-secundario)' }}>Cerrar</button>
+                </div>
+              </>,
+              document.body,
             )}
           </div>
         </div>

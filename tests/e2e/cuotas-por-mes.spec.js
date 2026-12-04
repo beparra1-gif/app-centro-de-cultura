@@ -16,7 +16,8 @@ test('personalizar la mensualidad de marzo y julio de un deportista', async ({ p
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill(JUGADORES.pupilo.rut);
-  await page.getByRole('button', { name: 'Modificar' }).first().click();
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('menuitem', { name: 'Modificar datos' }).click();
 
   const editor = page.getByRole('dialog', { name: 'Editar deportista' });
   await editor.getByLabel(/Personalizar mensualidad por mes/).check();
@@ -35,7 +36,8 @@ test('personalizar la mensualidad de marzo y julio de un deportista', async ({ p
 
   // Desmarcar borra la personalización.
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Modificar' }).first().click();
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('menuitem', { name: 'Modificar datos' }).click();
   await editor.getByLabel(/Personalizar mensualidad por mes/).uncheck();
   await editor.getByRole('button', { name: 'Guardar cambios' }).click();
   await expect.poll(async () => (await pool.query('SELECT cuotas_por_mes FROM jugadores WHERE rut_jugador = $1', [JUGADORES.pupilo.rut])).rows[0].cuotas_por_mes).toEqual({});

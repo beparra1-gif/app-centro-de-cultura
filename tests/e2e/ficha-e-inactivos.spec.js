@@ -107,12 +107,14 @@ test('cuentas: cambio rápido de perfil y edición en ventana', async ({ page })
   await irA(page, 'Usuarios y Cuentas');
   await page.getByRole('button', { name: /^Cuentas/ }).click();
   await page.getByPlaceholder('Nombre, correo, RUT o rol').fill('E2E Staff');
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
   await page.getByLabel(/Perfil de E2E Staff/).selectOption('apoderado');
   await page.getByRole('dialog').getByRole('button', { name: 'Cambiar perfil' }).click();
   await expect(page.getByText('Perfil actualizado a Apoderado.')).toBeVisible({ timeout: 10000 });
   const { rows: [c] } = await pool.query('SELECT rol, perfil_principal FROM cuentas WHERE rut = $1', [CUENTAS.staff.rut]);
   expect(c).toEqual({ rol: 'apoderado', perfil_principal: 'apoderado' });
-  await page.getByRole('button', { name: 'Modificar' }).first().click();
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('menuitem', { name: 'Modificar datos' }).click();
   await expect(page.getByRole('dialog', { name: 'Editar cuenta' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Editar cuenta' })).toHaveCount(0);

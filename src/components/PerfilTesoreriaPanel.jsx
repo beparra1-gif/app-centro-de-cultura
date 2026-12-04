@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Award, Camera, Check, ChevronDown, ChevronUp, Clock, FileText, LayoutGrid, List, Plus, Search, User, Wallet, X } from 'lucide-react';
+import { Award, Camera, Check, ChevronDown, ChevronUp, Clock, FileText, LayoutGrid, List, Plus, Search, Upload, User, Wallet, X } from 'lucide-react';
 import { armarCertificado, generarPdfCertificado } from '../utils/certificadoPagos';
 import { calcularCuotaDeportistasFamilia, noDebeMensualidad, obtenerCuotaJugador } from '../utils/beca';
 import { showToast } from '../utils/toast';
@@ -572,8 +572,8 @@ function PerfilTesoreriaPanel({
 
   // Un toque marca todos los meses adeudados de cada deportista y de la(s)
   // cuota(s) de socio: un solo total y un solo comprobante.
+  const adeudados = (resumenDe) => mesesBase.map((_, i) => i + 1).filter((m) => ['pendiente', 'parcial'].includes(resumenDe(m).estado));
   const marcarTodoAdeudado = () => {
-    const adeudados = (resumenDe) => mesesBase.map((_, i) => i + 1).filter((m) => ['pendiente', 'parcial'].includes(resumenDe(m).estado));
     setMesesSocioSeleccionados(esSocio ? adeudados(resumenMesSocio) : []);
     setMesesOtrosSocios(Object.fromEntries(otrosSocios.map((c) => [c.rut, adeudados((m) => resumenMesOtroSocio(c, m))])));
     setMesesSeleccionados(Object.fromEntries(pupilosActivos.map((p) => [p.rut, adeudados((m) => resumenMesPupilo(p, m))])));
@@ -732,6 +732,34 @@ function PerfilTesoreriaPanel({
     }
   };
 
+  // Lo adeudado por cuota de socio (propia y del otro padre vinculado) y por
+  // cada deportista, con el mismo cálculo que la grilla y "pagar todo".
+  const lineaDeuda = (clave, nombre, detalle, resumenDe) => {
+    const meses = adeudados(resumenDe);
+    return { clave, nombre, detalle, meses, monto: meses.reduce((suma, m) => suma + resumenDe(m).faltante, 0) };
+  };
+  const lineasDeuda = esVistaAdmin ? [] : [
+    ...(esSocio ? [lineaDeuda('socio', 'Cuota de socio', titular, resumenMesSocio)] : []),
+    ...otrosSocios.map((c) => lineaDeuda(`socio-${c.rut}`, 'Cuota de socio', `${c.nombres || ''} ${c.apellido_paterno || ''}`.trim(), (m) => resumenMesOtroSocio(c, m))),
+    ...pupilosActivos.map((p) => lineaDeuda(`pupilo-${p.rut}`, construirNombrePupilo(p), p.categoria || '', (m) => resumenMesPupilo(p, m))),
+  ].filter((l) => l.meses.length > 0);
+  const totalAdeudado = lineasDeuda.reduce((suma, l) => suma + l.monto, 0);
+  const mesesAdeudados = lineasDeuda.reduce((suma, l) => suma + l.meses.length, 0);
+  // Panel contable: la familia ve el total de todos sus deportistas y cuotas;
+  // Tesorería, el de la cuenta que está revisando.
+  const deudaCabecera = esVistaAdmin ? { monto: montoDeudaTotal, meses: mesesAtraso } : { monto: totalAdeudado, meses: mesesAdeudados };
+
+  const irASubirComprobante = () => {
+    if (totalMesesSeleccionados === 0) {
+      if (totalAdeudado > 0) marcarTodoAdeudado();
+      else showToast({ message: 'Estás al día. Toca los meses que quieras adelantar y luego adjunta el comprobante.', type: 'info' });
+    }
+    setContableAbierto(true);
+    setTimeout(() => {
+      (document.getElementById('mc-comprobante') || document.querySelector('.panel-contable'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 350);
+  };
+
   return (
     <div className="fade-in">
       {esVistaAdmin && rolUsuario === 'super_admin' && onIrAPagoManual && (
@@ -850,8 +878,33 @@ function PerfilTesoreriaPanel({
 
       {(!esVistaAdmin || pupiloActivo || cuentaSocioActiva) ? (
         <>
-      {/* Orden de Mi Cuenta: 1) perfil, 2) deportistas a cargo, 3) panel contable
-          (estado de deuda; al abrirlo, pagar, meses y cuotas), 4) certificados. */}
+      {/* Orden de Mi Cuenta: 0) lo adeudado + subir comprobante (fijo arriba), 1) perfil,
+          2) deportistas a cargo, 3) panel contable (al abrirlo, pagar, meses y cuotas), 4) certificados. */}
+      {!esVistaAdmin && (
+        <>
+          <section className={`mcd-card ${totalAdeudado > 0 ? '' : 'ok'}`} aria-labelledby="mcd-titulo">
+            <h3 id="mcd-titulo">{totalAdeudado > 0 ? 'Lo que tienes pendiente' : '¡Estás al día con tus pagos!'}</h3>
+            {totalAdeudado > 0 && (
+              <>
+                <ul className="mcd-lineas">
+                  {lineasDeuda.map((l) => (
+                    <li key={l.clave}>
+                      <span><b>{l.nombre}</b>{l.detalle ? ` · ${l.detalle}` : ''}<small>{l.meses.map((m) => mesesBase[m - 1]).join(', ')}</small></span>
+                      <strong>${l.monto.toLocaleString('es-CL')}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mcd-total"><span>Total adeudado</span><strong>${totalAdeudado.toLocaleString('es-CL')}</strong></div>
+              </>
+            )}
+          </section>
+          {!comprobanteSubido && (
+            <div className="mcd-subir">
+              <button type="button" onClick={irASubirComprobante}><Upload size={18} /> Subir comprobante de pago</button>
+            </div>
+          )}
+        </>
+      )}
       <div className="status-account-card payment-overview-card mt-15" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 16px 34px rgba(15,23,42,0.10)' }}>
         <div className="status-header">
           <div>
@@ -901,7 +954,7 @@ function PerfilTesoreriaPanel({
       <section className="panel-contable mt-15" aria-label="Panel contable">
         <button
           type="button"
-          className={`card pc-cabecera ${mesesAtraso > 0 ? 'debe' : 'ok'}`}
+          className={`card pc-cabecera ${deudaCabecera.meses > 0 ? 'debe' : 'ok'}`}
           aria-expanded={contableAbierto}
           onClick={() => setContableAbierto((v) => !v)}
         >
@@ -909,8 +962,8 @@ function PerfilTesoreriaPanel({
           <span className="pc-texto">
             <strong>Panel contable {anioObjetivo}</strong>
             <span className="pc-estado">
-              {mesesAtraso > 0
-                ? `Debes $${montoDeudaTotal.toLocaleString('es-CL')} · ${mesesAtraso} ${mesesAtraso === 1 ? 'mes adeudado' : 'meses adeudados'}`
+              {deudaCabecera.meses > 0
+                ? `Debes $${deudaCabecera.monto.toLocaleString('es-CL')} · ${deudaCabecera.meses} ${deudaCabecera.meses === 1 ? 'mes adeudado' : 'meses adeudados'}`
                 : 'Estás al día'}
             </span>
             <small>{contableAbierto ? 'Ocultar detalle' : 'Pagar, ver meses y cuota mensual'}</small>
@@ -1158,7 +1211,7 @@ function PerfilTesoreriaPanel({
             {((esSocio && cuotaSocioAplicada > 0) || otrosSocios.length > 0) && (
               <CuentaTransferencia cuenta={CUENTA_SOCIOS} monto={tipoPago === 'completo' ? totalSocioSeleccionado : 0} />
             )}
-            <div style={{ marginTop: '10px', border: '1px solid rgba(0,122,255,0.2)', borderRadius: 'var(--radius-md)', padding: '12px', background: 'linear-gradient(180deg, rgba(0,122,255,0.07), rgba(0,122,255,0.02))' }}>
+            <div id="mc-comprobante" style={{ marginTop: '10px', border: '1px solid rgba(0,122,255,0.2)', borderRadius: 'var(--radius-md)', padding: '12px', background: 'linear-gradient(180deg, rgba(0,122,255,0.07), rgba(0,122,255,0.02))' }}>
               {/* Un solo botón: al tocarlo abre el selector nativo de archivos
                   (galería/cámara/PDF), y apenas se elige uno se envía solo —
                   sin un segundo click de "enviar" aparte. El <input> real

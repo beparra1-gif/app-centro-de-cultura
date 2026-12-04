@@ -51,6 +51,7 @@ import ImportarPagosPlanilla from './ImportarPagosPlanilla';
 import InformeDeudaPanel from './InformeDeudaPanel';
 import TarifasPanel from './TarifasPanel';
 import RespaldosPanel from './RespaldosPanel';
+import ConocenosEditor from './ConocenosEditor';
 import ErroresAppPanel from './ErroresAppPanel';
 import CumpleanosMes from './CumpleanosMes';
 import FichaPersonaModal from './FichaPersonaModal';
@@ -2782,6 +2783,7 @@ function SuperAdminPanel({
               { key: 'auditoria', Icon: History, titulo: 'Auditoría', desc: 'Historial de cambios', ver: puedeAdminCompleto, ir: () => setVistaAdmin('auditoria') },
               { key: 'activos', Icon: Image, titulo: 'Logos e imágenes', desc: 'Activos visuales del club', ver: puedeAdminCompleto, ir: () => setVistaAdmin('activos') },
               { key: 'errores', Icon: AlertTriangle, titulo: 'Errores recientes', desc: 'Lo que falló en el teléfono o computador de alguien', badge: erroresRecientes, badgeTxt: 'esta semana', ver: esAdmin || esSuperAdmin, ir: () => setVistaAdmin('errores') },
+              { key: 'conocenos', Icon: Image, titulo: 'Página Conócenos', desc: 'Historia, fotos, directorio y contacto de la página pública', ver: esSuperAdmin, ir: () => setVistaAdmin('conocenos') },
               { key: 'respaldos', Icon: History, titulo: 'Respaldos', desc: 'Copias de seguridad y limpieza de copias antiguas', ver: esSuperAdmin, ir: () => setVistaAdmin('respaldos') },
             ],
           },
@@ -2827,6 +2829,13 @@ function SuperAdminPanel({
         <div className="fade-in">
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
           <ErroresAppPanel />
+        </div>
+      )}
+
+      {vistaAdmin === 'conocenos' && esSuperAdmin && (
+        <div className="fade-in">
+          <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
+          <ConocenosEditor />
         </div>
       )}
 

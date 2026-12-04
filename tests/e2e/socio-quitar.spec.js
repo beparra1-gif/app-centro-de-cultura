@@ -16,7 +16,8 @@ const editarSocio = async (page, marcar) => {
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByRole('button', { name: /^Cuentas/ }).click();
   await page.getByPlaceholder('Nombre, correo, RUT o rol').fill('E2E Socio');
-  await page.getByRole('button', { name: 'Modificar' }).first().click();
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('menuitem', { name: 'Modificar datos' }).click();
   const editor = page.getByRole('dialog', { name: 'Editar cuenta' });
   const casilla = editor.getByLabel('Socio activo del club (paga cuota de socio)');
   await expect(casilla).toBeEnabled();

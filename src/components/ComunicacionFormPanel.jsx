@@ -41,6 +41,7 @@ function ComunicacionFormPanel({
         categoria: formCom.categoria,
         urgencia: formCom.urgencia,
         solicita_asistencia: formCom.solicita_asistencia,
+        publica: formCom.publica === true,
       });
 
       setComunicaciones([
@@ -54,6 +55,7 @@ function ComunicacionFormPanel({
           categoria: nuevaCom.categoria,
           urgencia: nuevaCom.urgencia,
           solicita_asistencia: nuevaCom.solicita_asistencia,
+          publica: nuevaCom.publica === true,
           reacciones: nuevaCom.reacciones || {},
           asistencias: nuevaCom.asistencias || [],
         },
@@ -277,6 +279,11 @@ function ComunicacionFormPanel({
       <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px', cursor: 'pointer', fontSize: '13px' }}>
         <input type="checkbox" checked={formCom.solicita_asistencia} onChange={e => setFormCom({ ...formCom, solicita_asistencia: e.target.checked })} style={{ cursor: 'pointer', width: '16px', height: '16px' }} />
         <span>Solicitar asistencia / RSVP</span>
+      </label>
+
+      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px', cursor: 'pointer', fontSize: '13px' }}>
+        <input type="checkbox" checked={formCom.publica === true} onChange={e => setFormCom({ ...formCom, publica: e.target.checked })} style={{ cursor: 'pointer', width: '16px', height: '16px' }} />
+        <span>Mostrar también en Noticias de la portada (público, solo admin)</span>
       </label>
 
       <div style={{ display: 'flex', gap: '10px' }}>

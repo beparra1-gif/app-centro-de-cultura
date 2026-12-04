@@ -17,7 +17,8 @@ test('la ventana del código de acceso se ve completa en el teléfono', async ({
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByRole('button', { name: /^Cuentas/ }).click();
   await page.getByPlaceholder('Nombre, correo, RUT o rol').fill('E2E Apoderado');
-  await page.getByRole('button', { name: /Código de acceso/ }).first().click();
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('menuitem', { name: /Código de acceso/ }).click();
 
   const ventana = page.getByRole('dialog', { name: 'Código de acceso' });
   await expect(ventana).toBeVisible({ timeout: 10000 });
