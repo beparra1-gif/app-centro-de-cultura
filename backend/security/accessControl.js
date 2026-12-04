@@ -45,7 +45,7 @@ const ROLES_BASE = {
   socio: MODULOS_BASE_FAMILIA,
   socio_apoderado: MODULOS_BASE_FAMILIA,
   directiva: MODULOS_BASE_FAMILIA,
-  staff: ['comunicaciones', 'academia', 'jugador', 'asistencia_staff', 'evaluacion_staff', 'citaciones', 'resultados'],
+  staff: ['comunicaciones', 'academia', 'perfil', 'jugador', 'asistencia_staff', 'evaluacion_staff', 'citaciones', 'resultados'],
   mesa: ['scoreboard_live'],
   // admin incluye MODULOS_BASE_FAMILIA completo (antes le faltaban 'academia'
   // y 'jugador') -- una cuenta admin que también es apoderado de sus propios

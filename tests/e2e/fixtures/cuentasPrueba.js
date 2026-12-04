@@ -15,6 +15,13 @@ dotenv.config({ path: path.join(__dirname, '../../../backend/.env') });
 
 export const PASSWORD_PRUEBA = 'E2eRoles2026!';
 
+// Meses ya vencidos del año en curso (enero .. mes anterior): la deuda que
+// esperan las pruebas crece cada mes, así que no puede ir como número fijo.
+// shortcut: supone que corren durante 2026 (los pagos de prueba son de 2026); en enero de 2027 hay que actualizarlas.
+export const MESES_VENCIDOS = new Date().getMonth();
+export const pesosCL = (n) => `$${n.toLocaleString('es-CL')}`;
+export const textoMesesAdeudados = (n) => `${n} ${n === 1 ? 'mes adeudado' : 'meses adeudados'}`;
+
 const dv = (cuerpo) => {
   let suma = 0;
   let mul = 2;

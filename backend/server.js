@@ -6246,16 +6246,19 @@ app.get('/api/jugadores', authenticate, async (req, res) => {
     // el frontend): nunca se devuelve.
     const filas = result.rows.map(({ password_jugador: _omitida, ...j }) => ({ ...j, xp_total: Number(j.xp_total), nivel_actual: calcularNivelDesdeXPTotal(j.xp_total) }));
     if (await tienePlantelCompleto(req.actor)) {
-      // Staff con categorías asignadas: solo recibe esas categorías.
+      // es_pupilo_propio: la app separa sus pupilos (incluidos los del otro padre) del resto del
+      // plantel. También para staff, que puede ser apoderado y ver la cuenta de su hijo.
+      const propios = new Set((await obtenerPupilosDeActor(req.actor)).map((p) => normalizarRutParaComparar(p.rut_jugador)));
+      const esPropio = (j) => propios.has(normalizarRutParaComparar(j.rut_jugador));
+      // Staff con categorías asignadas: solo recibe esas categorías (y sus propios hijos).
       const alcance = await alcanceDeStaff(req.actor);
-      const visibles = filas.filter((j) => enAlcance(alcance, j));
+      const visibles = filas.filter((j) => enAlcance(alcance, j) || esPropio(j));
       // Perfil familiar con un módulo de plantel por excepción: sin motivo_baja (interno) salvo que tenga Admin.
       const ocultarInterno = ROLES_JUGADORES_ACOTADOS.includes(normalizarRol(req.actor.rol))
         && !(await resolverPermisosDeActor(req.actor)).admin_dashboard;
-      if (!ocultarInterno) return res.json(visibles);
-      // es_pupilo_propio: la app separa sus pupilos (incluidos los del otro padre) del resto del plantel.
-      const propios = new Set((await obtenerPupilosDeActor(req.actor)).map((p) => normalizarRutParaComparar(p.rut_jugador)));
-      return res.json(visibles.map(({ motivo_baja: _interno, ...j }) => ({ ...j, es_pupilo_propio: propios.has(normalizarRutParaComparar(j.rut_jugador)) })));
+      const marcar = (j) => ({ ...j, es_pupilo_propio: esPropio(j) });
+      if (!ocultarInterno) return res.json(visibles.map(marcar));
+      return res.json(visibles.map(({ motivo_baja: _interno, ...j }) => marcar(j)));
     }
     const pupilos = await obtenerPupilosDeActor(req.actor);
     const rutsPupilos = new Set(pupilos.map((p) => normalizarRutParaComparar(p.rut_jugador)));
@@ -8376,7 +8379,9 @@ app.post('/api/pagos-mensualidades', authenticate, requireAnyModule('perfil', 'v
       && !(await obtenerPupilosDeActor(req.actor)).some((p) => normalizarRutParaComparar(p.rut_jugador) === normalizarRutParaComparar(rut_jugador))) {
       return res.status(403).json({ error: 'Solo puedes informar pagos de tus propios deportistas.' });
     }
-    if (!esStaffOAdminPago && String(rut_jugador || '').trim()) {
+    // La matrícula se registra en enero ("ene-2027") aunque el deportista entre después: no es un mes de mensualidad.
+    const esMatriculaPago = String(concepto_pago || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').startsWith('matricula');
+    if (!esStaffOAdminPago && !esMatriculaPago && String(rut_jugador || '').trim()) {
       const jugadorPago = (await pool.query(
         'SELECT fecha_ingreso, mes_inicio_cobro FROM jugadores WHERE rut_jugador = $1',
         [rut_jugador]
@@ -8497,9 +8502,12 @@ const resolverDestinatariosPago = async (pago) => {
       [normalizarRutParaComparar(rutJugador)]
     );
     if (cuentaJugador.rows[0]?.rut) ruts.add(normalizarRutParaComparar(cuentaJugador.rows[0].rut));
+    // El apoderado registrado del deportista (puede no ser quien pagó).
+    const apoderado = (await pool.query('SELECT rut_apoderado FROM jugadores WHERE rut_jugador = $1', [rutJugador])).rows[0]?.rut_apoderado;
+    if (apoderado) ruts.add(normalizarRutParaComparar(apoderado));
   }
 
-  return ruts;
+  return sumarFamiliaVinculada(ruts);
 };
 
 // PUT: Validar pago de mensualidad (admin) — también es el paso final del
@@ -8635,6 +8643,103 @@ app.put('/api/configuracion/tarifas', authenticate, requireRole('admin', 'super_
     res.json(await leerConfigTarifas());
   } catch (err) {
     console.error('[PUT /api/configuracion/tarifas]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Valor de la matrícula por año (desde 2027 se cobra en enero a cada
+// deportista; los socios no la pagan). Todas las cuentas la leen para
+// calcular su deuda; solo admin/super admin (Tesorería) la fija.
+const leerConfigMatricula = async () => {
+  await asegurarTablaConfiguracion();
+  const r = await pool.query("SELECT valor, actualizado_por, updated_at FROM configuracion_sistema WHERE clave = 'matricula_anual'");
+  return r.rows[0] ? { valores: r.rows[0].valor?.valores || {}, actualizadoPor: r.rows[0].actualizado_por, actualizado: r.rows[0].updated_at } : { valores: {} };
+};
+
+app.get('/api/configuracion/matricula', authenticate, async (req, res) => {
+  try {
+    res.json(await leerConfigMatricula());
+  } catch (err) {
+    console.error('[GET /api/configuracion/matricula]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/configuracion/matricula', authenticate, requireRole('admin', 'super_admin'), async (req, res) => {
+  const anio = Number(req.body?.anio);
+  const valor = Math.round(Number(req.body?.valor));
+  if (!Number.isInteger(anio) || anio < 2027 || anio > 2100 || !Number.isFinite(valor) || valor < 0 || valor > 1000000) {
+    return res.status(400).json({ error: 'Indica un año (desde 2027) y un valor de matrícula válido.' });
+  }
+  try {
+    const actual = await leerConfigMatricula();
+    const valores = { ...actual.valores, [anio]: valor };
+    await pool.query(
+      `INSERT INTO configuracion_sistema (clave, valor, actualizado_por, updated_at) VALUES ('matricula_anual', $1, $2, NOW())
+       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_por = EXCLUDED.actualizado_por, updated_at = NOW()`,
+      [JSON.stringify({ valores }), req.actor?.rut || null]
+    );
+    res.json(await leerConfigMatricula());
+  } catch (err) {
+    console.error('[PUT /api/configuracion/matricula]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Informe de pagos para el staff: estados mes a mes de cada deportista, SIN
+// montos. Tesorería ya los calcula en su app (mismos números que "Informes");
+// al cargarlos los publica aquí y el staff lee solo sus categorías.
+const ESTADOS_INFORME = ['pagado', 'condonado', 'debe', 'parcial', 'exento', 'no-aplica', 'en-curso', 'futuro'];
+app.put('/api/informe-pagos/estados', authenticate, requireModule('validacion_pagos'), async (req, res) => {
+  const filas = (Array.isArray(req.body?.filas) ? req.body.filas : []).slice(0, 5000).map((f) => ({
+    rut: String(f?.rut || '').slice(0, 20),
+    nombre: String(f?.nombre || '').slice(0, 120),
+    nombres: String(f?.nombres || '').slice(0, 80),
+    apellido: String(f?.apellido || '').slice(0, 80),
+    fechaNacimiento: String(f?.fechaNacimiento || '').slice(0, 30),
+    rama: String(f?.rama || '').slice(0, 40),
+    categoria: String(f?.categoria || '').slice(0, 40),
+    beca: Math.max(0, Math.min(100, Number(f?.beca) || 0)),
+    estados: (Array.isArray(f?.estados) ? f.estados : []).slice(0, 12).map((e) => (ESTADOS_INFORME.includes(e) ? e : 'no-aplica')),
+    mesesDeuda: Math.max(0, Math.min(120, Math.round(Number(f?.mesesDeuda) || 0))),
+    mesesAnteriores: Math.max(0, Math.min(120, Math.round(Number(f?.mesesAnteriores) || 0))),
+    matricula: Boolean(f?.matricula),
+  })).filter((f) => f.rut && f.estados.length === 12);
+  try {
+    await asegurarTablaConfiguracion();
+    const anio = Number(req.body?.anio) || new Date().getFullYear();
+    // Sin cambios no se reescribe (la app de Tesorería lo envía en cada recarga).
+    await pool.query(
+      `INSERT INTO configuracion_sistema (clave, valor, actualizado_por, updated_at) VALUES ('informe_estados_pagos', $1, $2, NOW())
+       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_por = EXCLUDED.actualizado_por, updated_at = NOW()
+       WHERE configuracion_sistema.valor IS DISTINCT FROM EXCLUDED.valor`,
+      [JSON.stringify({ anio, filas }), req.actor?.rut || null]
+    );
+    res.json({ ok: true, filas: filas.length });
+  } catch (err) {
+    console.error('[PUT /api/informe-pagos/estados]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/informe-pagos/estados', authenticate, async (req, res) => {
+  try {
+    const rol = normalizarRol(req.actor?.rol);
+    const permisos = await resolverPermisosDeActor(req.actor);
+    if (!['staff', 'admin', 'super_admin'].includes(rol) && !permisos.validacion_pagos) {
+      return res.status(403).json({ error: 'Solo staff y Tesorería ven el informe de pagos.' });
+    }
+    await asegurarTablaConfiguracion();
+    const r = await pool.query("SELECT valor, updated_at FROM configuracion_sistema WHERE clave = 'informe_estados_pagos'");
+    const valor = r.rows[0]?.valor || { filas: [] };
+    const alcance = await alcanceDeStaff(req.actor);
+    res.json({
+      anio: valor.anio || null,
+      actualizado: r.rows[0]?.updated_at || null,
+      filas: (valor.filas || []).filter((f) => enAlcance(alcance, f)),
+    });
+  } catch (err) {
+    console.error('[GET /api/informe-pagos/estados]', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -9151,6 +9256,20 @@ app.delete('/api/push/suscribir', authenticate, async (req, res) => {
 // Resuelve los RUT a notificar por cada convocado: el apoderado registrado
 // (por rut_apoderado, con correo_apoderado como respaldo) y la cuenta propia
 // del jugador si inició sesión alguna vez con su propio RUT.
+// Suma a los destinatarios las otras cuentas de su familia vinculada
+// (cuentas.grupo_familiar, ej. padre y madre): ambos deben recibir el aviso.
+const sumarFamiliaVinculada = async (ruts) => {
+  if (!ruts.size) return ruts;
+  const { rows } = await pool.query(
+    `SELECT rut FROM cuentas
+     WHERE NULLIF(TRIM(grupo_familiar), '') IS NOT NULL
+       AND TRIM(grupo_familiar) IN (SELECT TRIM(grupo_familiar) FROM cuentas WHERE ${RUT_SQL('rut')} = ANY($1))`,
+    [[...ruts]]
+  );
+  rows.forEach((r) => { if (r.rut) ruts.add(normalizarRutParaComparar(r.rut)); });
+  return ruts;
+};
+
 const resolverDestinatariosCitacion = async (convocados) => {
   const ruts = new Set();
   for (const conv of convocados) {
@@ -9164,9 +9283,9 @@ const resolverDestinatariosCitacion = async (convocados) => {
     const rutApoderado = String(jugadorRow.rows[0]?.rut_apoderado || '').trim();
     const correoApoderado = String(jugadorRow.rows[0]?.correo_apoderado || conv.correo_apoderado || '').trim();
 
-    if (rutApoderado) {
-      ruts.add(normalizarRutParaComparar(rutApoderado));
-    } else if (correoApoderado) {
+    // RUT y correo pueden ser de apoderados distintos (padre y madre): ambos reciben.
+    if (rutApoderado) ruts.add(normalizarRutParaComparar(rutApoderado));
+    if (correoApoderado) {
       const cuentaPorCorreo = await pool.query('SELECT rut FROM cuentas WHERE LOWER(correo) = LOWER($1)', [correoApoderado]);
       if (cuentaPorCorreo.rows[0]?.rut) ruts.add(normalizarRutParaComparar(cuentaPorCorreo.rows[0].rut));
     }
@@ -9177,7 +9296,7 @@ const resolverDestinatariosCitacion = async (convocados) => {
     );
     if (cuentaJugador.rows[0]?.rut) ruts.add(normalizarRutParaComparar(cuentaJugador.rows[0].rut));
   }
-  return ruts;
+  return sumarFamiliaVinculada(ruts);
 };
 
 // Destinatarios de un evento de RSVP (confirmación/rechazo, manual o

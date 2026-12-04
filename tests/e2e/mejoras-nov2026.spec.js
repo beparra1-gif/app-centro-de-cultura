@@ -11,9 +11,10 @@ const dv = (cuerpo) => {
   const r = 11 - (suma % 11);
   return r === 11 ? '0' : r === 10 ? 'K' : String(r);
 };
+// El primer nombre distingue a los mellizos: el Muro muestra solo primer nombre + apellido.
 const MELLIZOS = [
-  { rut: `99700031-${dv(99700031)}`, nombres: 'E2E MellizoA' },
-  { rut: `99700032-${dv(99700032)}`, nombres: 'E2E MellizoB' },
+  { rut: `99700031-${dv(99700031)}`, nombres: 'MellizoA E2E' },
+  { rut: `99700032-${dv(99700032)}`, nombres: 'MellizoB E2E' },
 ];
 const MENSAJE_ERROR = `E2E error de prueba ${Date.now()}`;
 const hoy = new Date();
@@ -63,9 +64,9 @@ test('cumpleaños del mes en el Panel, con el de hoy destacado', async ({ page }
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   const seccion = page.getByRole('region', { name: 'Cumpleaños del mes' });
   // Deportistas y cuentas llegan después del primer pintado (en dev puede tardar).
-  await expect(seccion.locator('.cm-cumple.hoy', { hasText: 'E2E MellizoA' })).toBeVisible({ timeout: 30000 });
-  await seccion.locator('.cm-cumple', { hasText: 'E2E MellizoA' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { name: /E2E MellizoA/ })).toBeVisible();
+  await expect(seccion.locator('.cm-cumple.hoy', { hasText: 'MellizoA' })).toBeVisible({ timeout: 30000 });
+  await seccion.locator('.cm-cumple', { hasText: 'MellizoA' }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: /MellizoA/ })).toBeVisible();
 });
 
 test('agrupar hermanos a mano: nada se agrupa solo, el admin marca y agrupa', async ({ page }) => {
@@ -76,8 +77,8 @@ test('agrupar hermanos a mano: nada se agrupa solo, el admin marca y agrupa', as
   await expect(page.getByText(/Posibles hermanos/)).toHaveCount(0);
   await page.getByRole('button', { name: /Agrupar hermanos sin apoderado/ }).click();
   await page.getByLabel('Buscar para agrupar hermanos').fill('mellizo');
-  await page.getByRole('checkbox', { name: /E2E MellizoA/ }).check();
-  await page.getByRole('checkbox', { name: /E2E MellizoB/ }).check();
+  await page.getByRole('checkbox', { name: /MellizoA/ }).check();
+  await page.getByRole('checkbox', { name: /MellizoB/ }).check();
   await page.getByRole('button', { name: 'Agrupar como hermanos' }).click();
   await expect(page.locator('.ph-grupos', { hasText: 'Hermanos Gemelo' })).toBeVisible({ timeout: 15000 });
   const { rows } = await pool.query('SELECT DISTINCT grupo_familiar FROM jugadores WHERE rut_jugador = ANY($1)', [MELLIZOS.map((m) => m.rut)]);
@@ -127,10 +128,10 @@ test('Muro: una familia ve los cumpleaños de hoy, con foto y sin año ni edad',
   await pool.query('UPDATE jugadores SET foto_jugador = $1 WHERE rut_jugador = $2', ['data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22%3E%3Crect width=%2210%22 height=%2210%22 fill=%22red%22/%3E%3C/svg%3E', MELLIZOS[0].rut]);
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   const card = page.getByRole('region', { name: 'Cumpleaños del club' });
-  const hoyA = card.locator('.mc-hoy-persona', { hasText: 'E2E MellizoA' });
+  const hoyA = card.locator('.mc-hoy-persona', { hasText: 'MellizoA' });
   await expect(hoyA).toBeVisible({ timeout: 30000 });
   await expect(hoyA.locator('img')).toHaveCount(1);
-  await expect(card.locator('.mc-hoy-persona', { hasText: 'E2E MellizoB' }).locator('img')).toHaveCount(0);
+  await expect(card.locator('.mc-hoy-persona', { hasText: 'MellizoB' }).locator('img')).toHaveCount(0);
   await expect(card).not.toContainText('2014');
 
   const sinSesion = await request.get('http://localhost:3000/api/cumpleanos?mes=1');

@@ -3,7 +3,7 @@
 // (un solo comprobante), pero pagar uno nunca marca el otro.
 // También: un socio sin pupilos ve su propia grilla de cuota de socio.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, textoMesesAdeudados } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -87,15 +87,17 @@ test('tras aprobar, cada grilla y cada deuda se calculan por separado', async ({
   await expect(mes(socio, 'Feb')).toHaveClass(/mes-pagado/);
   await expect(mes(hijo, 'Ene')).toHaveClass(/mes-pendiente/);
   await expect(mes(hijo, 'Feb')).toHaveClass(/mes-pagado/);
-  // Deuda desglosada: socio Mar..Oct = 8, hijo Ene + Mar..Oct = 9.
-  await expect(page.getByText(/Cuota de socio · 8 meses/)).toBeVisible();
-  await expect(page.getByText(/Mensualidad deportista · 9 meses/)).toBeVisible();
-  await expect(page.getByText('17 meses adeudados')).toBeVisible();
+  // Deuda desglosada: socio Mar .. mes anterior, hijo Ene + Mar .. mes anterior.
+  const mesesSocio = MESES_VENCIDOS - 2;
+  const mesesHijo = MESES_VENCIDOS - 1;
+  await expect(page.getByText(new RegExp(`Cuota de socio · ${mesesSocio} meses`))).toBeVisible();
+  await expect(page.getByText(new RegExp(`Mensualidad deportista · ${mesesHijo} meses`))).toBeVisible();
+  await expect(page.getByText(textoMesesAdeudados(mesesSocio + mesesHijo))).toBeVisible();
   // La deuda del hijo usa la MISMA cuota que muestra su tarjeta (tarifa
   // socio+apoderado), no la cuota general.
   const cuotaTexto = await page.getByText(/Cuota vigente: \$[\d.]+ \/ mes/).first().innerText();
   const cuotaHijo = Number(cuotaTexto.match(/\$([\d.]+)/)[1].replace(/\./g, ''));
   const filaHijo = page.locator('.desglose-deuda div', { hasText: 'Mensualidad deportista' });
-  await expect(filaHijo).toContainText(`-$${(9 * cuotaHijo).toLocaleString('es-CL')}`);
+  await expect(filaHijo).toContainText(`-$${(mesesHijo * cuotaHijo).toLocaleString('es-CL')}`);
   await page.screenshot({ path: testInfo.outputPath('socio-apoderado-deudas.png'), fullPage: true });
 });

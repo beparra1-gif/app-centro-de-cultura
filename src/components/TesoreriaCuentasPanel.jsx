@@ -5,6 +5,10 @@ import { ordenarPersonas } from '../utils/ordenarPersonas';
 import { ordenarCategorias } from '../utils/informeDeuda';
 import { Bell, ChevronDown, Eye, Phone, Plus, Search, User, Users, X } from 'lucide-react';
 import { filtrarCuentasQuePagan, resumirCuentasQuePagan } from '../utils/tesoreriaCuentas';
+import { anioMasAntiguo } from '../utils/deudaFamilia';
+
+// El pago manual abre en el año más antiguo adeudado (ej. 2026 mientras quede deuda de ese año).
+const anioDe = (mesesMorosos) => anioMasAntiguo([{ meses: mesesMorosos || [] }]);
 
 // Tesorería → "Por cobrar": una fila por cada persona que paga alguna cuota
 // (socio, apoderado, deportista que se autogestiona, directiva o staff que
@@ -206,7 +210,7 @@ export default function TesoreriaCuentasPanel({
                   deuda={f.socio.deuda}
                   mesesMorosos={f.socio.mesesMorosos}
                   puedePagar={puedeRegistrarPago}
-                  onPagar={() => onRegistrarPago?.({ modoPago: 'socio', rut: f.rut })}
+                  onPagar={() => onRegistrarPago?.({ modoPago: 'socio', rut: f.rut, anio: anioDe(f.socio.mesesMorosos) })}
                 />
               )}
               {(f.otrosSocios || []).map((s) => (
@@ -216,7 +220,7 @@ export default function TesoreriaCuentasPanel({
                   deuda={s.deuda}
                   mesesMorosos={s.mesesMorosos}
                   puedePagar={puedeRegistrarPago}
-                  onPagar={() => onRegistrarPago?.({ modoPago: 'socio', rut: s.rut })}
+                  onPagar={() => onRegistrarPago?.({ modoPago: 'socio', rut: s.rut, anio: anioDe(s.mesesMorosos) })}
                 />
               ))}
               {f.pupilos.map((p) => {
@@ -232,7 +236,7 @@ export default function TesoreriaCuentasPanel({
                     deuda={p.deuda}
                     mesesMorosos={p.mesesMorosos}
                     puedePagar={puedeRegistrarPago}
-                    onPagar={() => onRegistrarPago?.({ modoPago: 'deportista', rut: p.rut })}
+                    onPagar={() => onRegistrarPago?.({ modoPago: 'deportista', rut: p.rut, anio: anioDe(p.mesesMorosos) })}
                   />
                 );
               })}

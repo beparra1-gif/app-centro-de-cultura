@@ -2,7 +2,7 @@
 // manual por "monto pagado" repartido en orden, y borrar un pago desde la
 // ficha (solo admin/super admin).
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, MESES_VENCIDOS, pesosCL } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 test.describe.configure({ mode: 'serial' });
@@ -32,12 +32,12 @@ test('Tarifas: $25.000 hasta agosto y $30.000 desde septiembre; marzo pagado con
   await irATesoreria(page);
   await page.getByRole('tab', { name: /Tarifas/ }).click();
   const primera = page.locator('.tf-fila').first();
-  await primera.getByLabel('Un pupilo').fill('25000');
+  await primera.getByLabel('Un deportista').fill('25000');
   await primera.getByLabel('Hermanos (c/u)').fill('20000');
   await page.getByRole('button', { name: /Nueva tarifa desde un mes/ }).click();
   const segunda = page.locator('.tf-fila').nth(1);
   await segunda.getByLabel(/Mes de inicio de la tarifa 2/).fill('2026-09');
-  await segunda.getByLabel('Un pupilo').fill('30000');
+  await segunda.getByLabel('Un deportista').fill('30000');
   await segunda.getByLabel('Hermanos (c/u)').fill('25000');
   await page.getByRole('button', { name: /Guardar tarifas/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
@@ -50,8 +50,9 @@ test('Tarifas: $25.000 hasta agosto y $30.000 desde septiembre; marzo pagado con
   await page.getByLabel('Buscar en Tesorería').fill('E2E Pupilo');
   const linea = lineaPupilo(page);
   await expect(linea).toBeVisible({ timeout: 20000 });
-  // Ene, Feb, Abr–Ago a $25.000 (7) + Sep, Oct a $30.000 = $235.000; marzo no aparece.
-  await expect(linea.locator('.tc-estado')).toHaveText('$235.000');
+  // Meses vencidos sin marzo: hasta agosto a $25.000, desde septiembre a $30.000; marzo no aparece.
+  const esperado = (Math.min(MESES_VENCIDOS, 8) - 1) * 25000 + Math.max(0, MESES_VENCIDOS - 8) * 30000;
+  await expect(linea.locator('.tc-estado')).toHaveText(pesosCL(esperado));
   await expect(linea.locator('.tc-meses')).not.toContainText('Mar');
 });
 
@@ -85,6 +86,25 @@ test('borrar un pago desde la ficha (admin)', async ({ page }) => {
   await expect(page.getByText('Pago borrado.')).toBeVisible({ timeout: 15000 });
   const { rows } = await pool.query("SELECT 1 FROM pagos_mensualidades WHERE rut_jugador = $1 AND meses_correspondientes ILIKE 'mayo%'", [JUGADORES.pupilo.rut]);
   expect(rows).toHaveLength(0);
+});
+
+test('Registrar pago: junio completo + abono de $30.000 a los meses anteriores (enero completo, febrero $5.000)', async ({ page }) => {
+  await irATesoreria(page);
+  await page.getByLabel('Buscar en Tesorería').fill('E2E Pupilo');
+  await lineaPupilo(page).getByRole('button', { name: /Pago/ }).click();
+  await page.getByRole('button', { name: 'Jun', exact: true }).click();
+  await page.getByLabel(/Agregar un abono/).fill('30000');
+  await page.getByRole('radio', { name: 'Meses anteriores' }).click();
+  await expect(page.locator('.pf-reparto')).toContainText('Febrero 2026 · abono');
+  await expect(page.locator('.pf-reparto-total')).toContainText('$55.000');
+  await page.getByRole('button', { name: 'Registrar y Confirmar' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Registrar y confirmar' }).click();
+  await expect(page.getByText(/meses registrados y confirmados/).first()).toBeVisible({ timeout: 15000 });
+  const { rows } = await pool.query(
+    "SELECT meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND meses_correspondientes ILIKE ANY (ARRAY['enero%', 'febrero%', 'junio%']) ORDER BY meses_correspondientes",
+    [JUGADORES.pupilo.rut]
+  );
+  expect(rows.map((r) => [r.meses_correspondientes, Number(r.monto_total_pagado)])).toEqual([['Enero 2026', 25000], ['Febrero 2026', 5000], ['Junio 2026', 25000]]);
 });
 
 test('una familia no puede borrar pagos (403)', async ({ request }) => {

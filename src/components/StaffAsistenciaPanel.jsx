@@ -15,6 +15,23 @@ import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 import { SolicitudJugadorStaff } from './SolicitudesJugador';
 import { unicosSinMayusculas } from '../utils/texto';
 import { nombreCorto } from '../utils/texto';
+import { normalizarRol } from '../security/accessControl';
+import InformeDeudaPanel from './InformeDeudaPanel';
+
+// Informe de pagos del staff: solo estados por mes de sus categorías, sin montos
+// (el servidor nunca le envía dinero; lo publica Tesorería).
+function InformePagosStaff() {
+  const [datos, setDatos] = useState(null);
+  useEffect(() => {
+    api.informePagosAPI.getEstados()
+      .then((d) => setDatos({ ...d, filas: (d.filas || []).map((f) => ({ ...f, id: f.rut, montoDeuda: 0 })) }))
+      .catch((e) => setDatos({ error: e.message, filas: [] }));
+  }, []);
+  if (!datos) return <p className="tc-vacio">Cargando informe…</p>;
+  if (datos.error) return <p className="tc-vacio">No se pudo cargar el informe: {datos.error}</p>;
+  if (!datos.filas.length) return <p className="tc-vacio">Aún no hay informe de pagos publicado por Tesorería.</p>;
+  return <InformeDeudaPanel filasPrecalculadas={datos.filas} sinMontos actualizado={datos.actualizado} />;
+}
 
 const ESTADO_COLOR = {
   presente: { bg: 'var(--verde-victoria)', bgSoft: 'rgba(52,199,89,0.10)' },
@@ -141,6 +158,8 @@ function StaffAsistenciaPanel({
   todosJugadores: todosJugadoresClub,
 }) {
   const todosJugadores = useJugadoresDeCategoriasAsignadas(usuarioAutenticado, todosJugadoresClub);
+  // Familias con "Pasar lista" por excepción no ven pagos ajenos (el servidor también lo niega).
+  const verInformePagos = ['staff', 'admin', 'super_admin'].includes(normalizarRol(usuarioAutenticado?.rol || ''));
   const [fechaLista, setFechaLista] = useState(() => hoyLocalISO());
   const [horaInicio, setHoraInicio] = useState('18:00');
   const [horaFin, setHoraFin] = useState('19:30');
@@ -465,7 +484,10 @@ function StaffAsistenciaPanel({
         <button type="button" className={`segment-btn ${vistaStaff === 'historial' ? 'active' : ''}`} onClick={irAHistorial}>Historial</button>
         <button type="button" className={`segment-btn ${vistaStaff === 'resumen' ? 'active' : ''}`} onClick={irAResumen}>Resumen</button>
         <button type="button" className={`segment-btn ${vistaStaff === 'nuevo' ? 'active' : ''}`} onClick={() => setVistaStaff('nuevo')}>Nuevo deportista</button>
+        {verInformePagos && <button type="button" className={`segment-btn ${vistaStaff === 'pagos' ? 'active' : ''}`} onClick={() => setVistaStaff('pagos')}>Pagos</button>}
       </div>
+
+      {vistaStaff === 'pagos' && verInformePagos && <InformePagosStaff />}
 
       {vistaStaff === 'asistencia' && (
         <div className="card" style={{ borderRadius: 'var(--radius-lg)' }}>

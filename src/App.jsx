@@ -35,9 +35,13 @@ import { esPagoMatricula, resumirAbonosMes } from './utils/abonosMes';
 import useIntervaloVisible from './utils/useIntervaloVisible';
 import useModalAccesible from './utils/useModalAccesible';
 import { soloActivos } from './utils/estadoActivo';
+import { ANIO_INFORME, construirInformeDeportistas } from './utils/informeDeuda';
+import {
+  ANIO_COBRO, ANIO_INICIO_COBRO, aniosConCobro, claveMesAnio, limiteMesDeudaDe, primerMesMensualidad, resumenMatricula, setValoresMatricula,
+} from './utils/anioCobro';
 import { observarEtiquetas } from './utils/etiquetasAccesibles';
 import PagoRapidoMuro from './components/PagoRapidoMuro';
-import { mesesANumeros, resumirDeudaFamilia } from './utils/deudaFamilia';
+import { anioMasAntiguo, matriculasDeLineas, mesesANumeros, resumirDeudaFamilia } from './utils/deudaFamilia';
 import PrimerIngresoModal from './components/PrimerIngresoModal';
 import { VERSION_AVISO } from './legal/avisoPrivacidad';
 import {
@@ -76,10 +80,9 @@ const NotificationsPanel = lazy(() => import('./components/NotificationsPanel'))
 const SearchPanel = lazy(() => import('./components/SearchPanel'));
 const NotificationHistoryPanel = lazy(() => import('./components/NotificationHistoryPanel'));
 
-// Mismo año fijo que ANIO_OBJETIVO en construirMorososDesdePagos/
-// construirSociosMorosos (2026 es el primer año con datos reales en el
-// sistema) — se usa para pedir el histórico de UTM del año correcto.
-const ANIO_OBJETIVO_TESORERIA = 2026;
+// Año de cobro en curso (utils/anioCobro): se pide su histórico de UTM y,
+// desde 2027, también el del año anterior para lo que quedó adeudado.
+const ANIO_OBJETIVO_TESORERIA = ANIO_COBRO;
 
 // ==========================================
 // 2. COMPONENTE PRINCIPAL (APP)
@@ -209,6 +212,10 @@ function App() {
   const utmHistoricoRef = useRef(utmHistorico);
   useEffect(() => { utmVigenteRef.current = utmVigente; }, [utmVigente]);
   useEffect(() => { utmHistoricoRef.current = utmHistorico; }, [utmHistorico]);
+  // UTM por mes del año anterior (cuota de socio adeudada de ese año).
+  const [utmAnterior, setUtmAnterior] = useState({});
+  const utmAnteriorRef = useRef(utmAnterior);
+  useEffect(() => { utmAnteriorRef.current = utmAnterior; }, [utmAnterior]);
 
   // --- ESTADOS: FASE 6 - REPORTES AVANZADOS, PDF, GRÁFICOS ---
   const [historialNotificaciones, setHistorialNotificaciones] = useState([]);
@@ -270,11 +277,13 @@ function App() {
   const [mesesSeleccionados, setMesesSeleccionados] = useState({});
   // Meses de cuota socio a dejar marcados al abrir Mi Cuenta desde el Muro.
   const [mesesSocioIniciales, setMesesSocioIniciales] = useState([]);
+  const [matriculasIniciales, setMatriculasIniciales] = useState([]);
   // La preselección vale solo para esa visita a Mi Cuenta.
   const [pantallaPreseleccion, setPantallaPreseleccion] = useState(pantallaActiva);
   if (pantallaPreseleccion !== pantallaActiva) {
     setPantallaPreseleccion(pantallaActiva);
     if (pantallaActiva !== 'perfil' && mesesSocioIniciales.length) setMesesSocioIniciales([]);
+    if (pantallaActiva !== 'perfil' && matriculasIniciales.length) setMatriculasIniciales([]);
   }
   const [tipoPago, setTipoPago] = useState('completo'); 
   const [montoAbono, setMontoAbono] = useState('');
@@ -667,11 +676,13 @@ function App() {
     });
     const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     const NOMBRES_MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const ANIO_OBJETIVO = 2026;
-    const now = new Date();
-    const limiteMesDeuda = now.getFullYear() > ANIO_OBJETIVO
-      ? 12
-      : (now.getFullYear() < ANIO_OBJETIVO ? 0 : Math.max(0, now.getMonth()));
+    // Se recorren todos los años con cobro (2026 … hoy): lo adeudado de un año
+    // anterior sigue pendiente hasta pagarse. Meses del año en curso como "Mar";
+    // los de años anteriores con su año ("Nov 2026").
+    const ANIO_OBJETIVO = ANIO_INICIO_COBRO;
+    const anios = aniosConCobro();
+    const etiquetaMes = (anio, mes) => (anio === ANIO_COBRO ? NOMBRES_MESES[mes - 1] : `${NOMBRES_MESES[mes - 1]} ${anio}`);
+    const pagosMatricula = (pagos || []).filter(esPagoMatricula);
 
     const getMesNumero = (texto = '') => {
       const normalizado = String(texto || '')
@@ -723,7 +734,6 @@ function App() {
 
       const anioMatch = textoMeses.match(/(20\d{2})/);
       const anio = anioMatch ? Number(anioMatch[1]) : ANIO_OBJETIVO;
-      if (anio !== ANIO_OBJETIVO) return [];
 
       const partes = textoMeses
         .replace(/20\d{2}/g, '')
@@ -748,7 +758,8 @@ function App() {
         if (mes) candidatos.push(mes);
       });
 
-      return [...new Set(candidatos)];
+      // Claves "AAAA-MM": cada mes queda en su año.
+      return [...new Set(candidatos)].map((m) => claveMesAnio(anio, m));
     };
 
     const esPagoInvalidoLegacy = (pago = {}) => {
@@ -840,9 +851,11 @@ function App() {
 
       const anioIngreso = getAnioIngreso(jugador);
       const mesIngreso = getMesIngreso(jugador);
-      const inicioCobro = anioIngreso > ANIO_OBJETIVO
-        ? 13
-        : (anioIngreso < ANIO_OBJETIVO ? 1 : mesIngreso);
+      // Primer mes cobrable de cada año: el de ingreso (si ingresó ese año) y nunca enero desde 2027 (matrícula).
+      const inicioCobroDe = (anio) => Math.max(
+        anioIngreso > anio ? 13 : (anioIngreso < anio ? 1 : mesIngreso),
+        primerMesMensualidad(anio),
+      );
       const pagosJugador = pagosPorRut.get(rutJugadorNorm) || [];
 
       // Montos por mes (un pago que cubre varios meses se reparte parejo):
@@ -866,21 +879,37 @@ function App() {
       // mesesMorosos guarda los meses concretos (no solo el conteo), ya
       // acotado por inicioCobro — un jugador que ingresó en marzo nunca
       // arrastra ene/feb acá porque el loop ni siquiera los recorre.
-      const mesesMorososNums = [];
+      const mesesMorosos = [];
+      const mesesParciales = [];
       let montoDeudaJugador = 0;
       let mesesConAbonoParcial = 0;
-      const mesesParcialesNums = [];
-      for (let mes = inicioCobro; mes <= limiteMesDeuda; mes += 1) {
-        const resumen = resumirAbonosMes(pagosPorMes.get(mes) || [], cuotaDelMes(mes));
-        if (!resumen.completo) {
-          mesesMorososNums.push(mes);
-          montoDeudaJugador += resumen.faltante;
-          if (resumen.parcial) { mesesConAbonoParcial += 1; mesesParcialesNums.push(mes); }
+      let mesesDeuda = 0;
+      const deudaAnterior = [];
+      let matricula = null;
+      anios.forEach((anio) => {
+        const delAnio = { anio, meses: [], monto: 0 };
+        for (let mes = inicioCobroDe(anio); mes <= limiteMesDeudaDe(anio); mes += 1) {
+          const clave = claveMesAnio(anio, mes);
+          const resumen = resumirAbonosMes(pagosPorMes.get(clave) || [], cuotaDelMes(clave));
+          if (resumen.completo) continue;
+          delAnio.meses.push(mes);
+          delAnio.monto += resumen.faltante;
+          mesesMorosos.push(etiquetaMes(anio, mes));
+          if (resumen.parcial) { mesesConAbonoParcial += 1; mesesParciales.push(etiquetaMes(anio, mes)); }
         }
-      }
-      const mesesDeuda = mesesMorososNums.length;
+        mesesDeuda += delAnio.meses.length;
+        montoDeudaJugador += delAnio.monto;
+        if (anio < ANIO_COBRO && delAnio.meses.length) deudaAnterior.push(delAnio);
+        // Matrícula: solo cuenta como deuda una vez vencida (terminado enero).
+        const resumenMat = resumenMatricula({ pagos: pagosMatricula, rutJugador: jugador.rut_jugador, anio, anioIngreso });
+        if (resumenMat && !resumenMat.completo && resumenMat.vencida) {
+          matricula = { anio, monto: resumenMat.faltante, enRevision: resumenMat.hayRevision };
+          montoDeudaJugador += resumenMat.faltante;
+          mesesMorosos.push(`Matrícula ${anio}`);
+        }
+      });
 
-      if (mesesDeuda <= 0) return;
+      if (mesesDeuda <= 0 && !matricula) return;
       const cuentaApoderado = cuentaPorRut.get(normalizarRutComparacion(jugador.rut_apoderado))
         || cuentaPorCorreo.get(normalizarCorreo(jugador.correo_apoderado));
       const telefonoCuenta = String(cuentaApoderado?.telefono || '').trim();
@@ -906,12 +935,15 @@ function App() {
         rama: jugador.rama || '',
         categoria: jugador.categoria || '',
         mesesDeuda,
-        mesesMorosos: mesesMorososNums.map((n) => NOMBRES_MESES[n - 1]),
-        // Suma de lo que FALTA de cada mes (descuenta abonos parciales).
+        mesesMorosos,
+        // Suma de lo que FALTA de cada mes (descuenta abonos parciales) + matrícula vencida.
         montoDeuda: montoDeudaJugador,
         mesesConAbonoParcial,
         // Meses con abono que no completa la cuota (informe de deuda).
-        mesesParciales: mesesParcialesNums.map((n) => NOMBRES_MESES[n - 1]),
+        mesesParciales,
+        // Años anteriores aún impagos ({ anio, meses: [1..12], monto }) y matrícula vencida.
+        deudaAnterior,
+        matricula,
         contacto: telefono || jugador.correo_apoderado || 'Sin contacto',
         telefono,
         correo: jugador.correo_apoderado || '',
@@ -934,16 +966,18 @@ function App() {
   // fetchear esos valores, y setUtmVigente()/setUtmHistorico() no actualizan
   // la closure hasta el próximo render — leerlos por closure habría usado
   // siempre el valor de UTM de la carga ANTERIOR, no la recién fetcheada.
-  const construirSociosMorosos = (pagos = [], cuentasTodas = [], utmVigenteParam = utmVigente, utmHistoricoParam = utmHistorico) => {
+  // utmAnteriorParam: UTM por mes del año anterior (para lo que quedó adeudado).
+  const construirSociosMorosos = (pagos = [], cuentasTodas = [], utmVigenteParam = utmVigente, utmHistoricoParam = utmHistorico, utmAnteriorParam = utmAnteriorRef.current) => {
     const cuentas = soloActivos(cuentasTodas);
     const normalizarRutComparacion = (rut = '') => String(rut || '').replace(/\./g, '').replace(/-/g, '').trim().toUpperCase();
     const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
     const NOMBRES_MESES = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const ANIO_OBJETIVO = 2026;
-    const now = new Date();
-    const limiteMesDeuda = now.getFullYear() > ANIO_OBJETIVO
-      ? 12
-      : (now.getFullYear() < ANIO_OBJETIVO ? 0 : Math.max(0, now.getMonth()));
+    // Igual que deportistas: todos los años con cobro; la cuota de socio sí se cobra en enero.
+    const ANIO_OBJETIVO = ANIO_INICIO_COBRO;
+    const anios = aniosConCobro();
+    const etiquetaMes = (anio, mes) => (anio === ANIO_COBRO ? NOMBRES_MESES[mes - 1] : `${NOMBRES_MESES[mes - 1]} ${anio}`);
+    // shortcut: solo se carga la UTM del año en curso y del anterior; años más antiguos usan la vigente.
+    const utmDe = (anio, mes) => (anio === ANIO_COBRO ? utmHistoricoParam?.[mes] : (anio === ANIO_COBRO - 1 ? utmAnteriorParam?.[mes] : null));
 
     const getMesNumero = (texto = '') => {
       const normalizado = String(texto || '')
@@ -963,7 +997,6 @@ function App() {
 
       const anioMatch = textoMeses.match(/(20\d{2})/);
       const anio = anioMatch ? Number(anioMatch[1]) : ANIO_OBJETIVO;
-      if (anio !== ANIO_OBJETIVO) return [];
 
       const partes = textoMeses
         .replace(/20\d{2}/g, '')
@@ -988,7 +1021,7 @@ function App() {
         if (mes) candidatos.push(mes);
       });
 
-      return [...new Set(candidatos)];
+      return [...new Set(candidatos)].map((m) => claveMesAnio(anio, m));
     };
 
     const esPagoInvalidoLegacy = (pago = {}) => {
@@ -1017,14 +1050,15 @@ function App() {
     // libre fijado a mano por el admin) manda sobre la fecha de ingreso, porque
     // la fecha de ingreso al club no siempre coincide con el mes real desde el
     // que se le empieza a cobrar la cuota de socio.
-    const getMesIngresoSocio = (cuenta = {}) => {
+    const getMesIngresoSocio = (cuenta = {}, anio = ANIO_OBJETIVO) => {
       const mesDesdeCampo = getMesNumero(cuenta?.mes_inicio_cobro || '');
-      if (mesDesdeCampo) return mesDesdeCampo;
+      // mes_inicio_cobro (sin año) rige para el primer año; los siguientes se cobran completos.
+      if (mesDesdeCampo) return anio === ANIO_OBJETIVO ? mesDesdeCampo : 1;
 
       const partes = partesFechaCalendario(cuenta?.fecha_ingreso_socio);
       if (partes) {
-        if (partes.anio > ANIO_OBJETIVO) return 13;
-        if (partes.anio < ANIO_OBJETIVO) return 1;
+        if (partes.anio > anio) return 13;
+        if (partes.anio < anio) return 1;
         return partes.mes;
       }
       // Regla de negocio: sin fecha de ingreso configurada => enero 2026 (mismo criterio que deportistas).
@@ -1036,7 +1070,6 @@ function App() {
       const rutSocioNorm = normalizarRutComparacion(cuenta.rut || '');
       if (!rutSocioNorm) return;
 
-      const inicioCobro = getMesIngresoSocio(cuenta);
       const pagosSocio = pagosPorRutSocio.get(rutSocioNorm) || [];
 
       const pagosPorMes = new Map();
@@ -1056,26 +1089,33 @@ function App() {
       // no 3 veces la cuota de hoy multiplicada por la cantidad de meses.
       const cuotaBaseOverride = Number(cuenta?.monto_mensual_base || 0);
       const utmOverrideCuenta = Number(cuenta?.utm_valor_referencia || 0);
-      const obtenerCuotaSocioDelMes = (mesNum) => {
+      const obtenerCuotaSocioDelMes = (anio, mesNum) => {
         if (cuotaBaseOverride > 0) return cuotaBaseOverride;
         if (utmOverrideCuenta > 0) return Math.round(utmOverrideCuenta * 0.3);
-        const utmDelMes = Number(utmHistoricoParam?.[mesNum]) || Number(utmVigenteParam?.valor) || 71649;
+        const utmDelMes = Number(utmDe(anio, mesNum)) || Number(utmVigenteParam?.valor) || 71649;
         return Math.round(utmDelMes * 0.3);
       };
 
       // Cada mes se completa con abonos hasta su propia cuota (UTM del mes).
-      const mesesMorososNums = [];
+      const mesesMorosos = [];
+      const mesesParciales = [];
+      const deudaAnterior = [];
       let montoDeudaSocio = 0;
-      const mesesParcialesNums = [];
-      for (let mes = inicioCobro; mes <= limiteMesDeuda; mes += 1) {
-        const resumen = resumirAbonosMes(pagosPorMes.get(mes) || [], obtenerCuotaSocioDelMes(mes));
-        if (!resumen.completo) {
-          mesesMorososNums.push(mes);
-          montoDeudaSocio += resumen.faltante;
-          if (resumen.parcial) mesesParcialesNums.push(mes);
+      let mesesDeuda = 0;
+      anios.forEach((anio) => {
+        const delAnio = { anio, meses: [], monto: 0 };
+        for (let mes = getMesIngresoSocio(cuenta, anio); mes <= limiteMesDeudaDe(anio); mes += 1) {
+          const resumen = resumirAbonosMes(pagosPorMes.get(claveMesAnio(anio, mes)) || [], obtenerCuotaSocioDelMes(anio, mes));
+          if (resumen.completo) continue;
+          delAnio.meses.push(mes);
+          delAnio.monto += resumen.faltante;
+          mesesMorosos.push(etiquetaMes(anio, mes));
+          if (resumen.parcial) mesesParciales.push(etiquetaMes(anio, mes));
         }
-      }
-      const mesesDeuda = mesesMorososNums.length;
+        mesesDeuda += delAnio.meses.length;
+        montoDeudaSocio += delAnio.monto;
+        if (anio < ANIO_COBRO && delAnio.meses.length) deudaAnterior.push(delAnio);
+      });
       if (mesesDeuda <= 0) return;
 
       const telefonoCuenta = String(cuenta.telefono || '').trim();
@@ -1088,9 +1128,10 @@ function App() {
         rut: cuenta.rut || rutSocioNorm,
         nombre: `${cuenta.nombres || ''} ${cuenta.apellido_paterno || ''}`.trim() || `Socio ${cuenta.rut || ''}`,
         mesesDeuda,
-        mesesMorosos: mesesMorososNums.map((n) => NOMBRES_MESES[n - 1]),
+        mesesMorosos,
         montoDeuda: montoDeudaSocio,
-        mesesParciales: mesesParcialesNums.map((n) => NOMBRES_MESES[n - 1]),
+        mesesParciales,
+        deudaAnterior,
         contacto: telefono || cuenta.correo || 'Sin contacto',
         telefono,
         correo: cuenta.correo || '',
@@ -1219,6 +1260,8 @@ function App() {
         conSesion(() => api.utmAPI.getHistorico(ANIO_OBJETIVO_TESORERIA)),
         soloAdmin(() => api.becaAPI.getBecas()),
         conSesion(() => api.configuracionAPI.getTarifas()),
+        ANIO_OBJETIVO_TESORERIA > ANIO_INICIO_COBRO ? conSesion(() => api.utmAPI.getHistorico(ANIO_OBJETIVO_TESORERIA - 1)) : Promise.resolve(null),
+        conSesion(() => api.configuracionAPI.getMatricula()),
       ]);
 
       const getResult = (index, fallback = []) => (
@@ -1229,6 +1272,9 @@ function App() {
 
       // Tarifas con historial (índice 16): antes de calcular cualquier deuda.
       setHistorialTarifas(getResult(16, {})?.historial || null);
+      setValoresMatricula(getResult(18, {})?.valores || {});
+      const utmAnteriorRes = getResult(17, null)?.porMes || {};
+      setUtmAnterior(utmAnteriorRes);
       const comunicacionesRes = getResult(0, []);
       const contactosRes = getResult(1, []);
       const cuentasIncompletasRes = getResult(2, []);
@@ -1408,7 +1454,7 @@ function App() {
         setPagosMensualidadesAdmin(pagosMensualidadesRes);
         setPagosPendientesAdmin(pagosMensualidadesRes.filter((p) => (p.estado_pago || '').toLowerCase() === 'pendiente'));
         setMorososAdmin(construirMorososDesdePagos(pagosMensualidadesRes, jugadoresRes, cuentasParaSocios(cuentasRes)));
-        setSociosMorosos(construirSociosMorosos(pagosMensualidadesRes, cuentasParaSocios(cuentasRes), utmVigenteRes, utmHistoricoRes?.porMes));
+        setSociosMorosos(construirSociosMorosos(pagosMensualidadesRes, cuentasParaSocios(cuentasRes), utmVigenteRes, utmHistoricoRes?.porMes, utmAnteriorRes));
       }
 
       if (Array.isArray(partidosLiveRes)) {
@@ -3109,6 +3155,19 @@ function App() {
 
   // Inactivos/baja no aparecen en listados operativos (ver utils/estadoActivo).
   const jugadoresActivos = soloActivos(jugadoresAdmin);
+  // Tesorería publica el informe de pagos SIN montos para el staff (mismos
+  // estados que Tesorería → Informes). Espera a que los datos se asienten.
+  const publicaInformeStaff = puedeVerPantalla('validacion_pagos');
+  useEffect(() => {
+    if (!publicaInformeStaff || !jugadoresActivos.length || !Array.isArray(pagosMensualidadesAdmin) || !pagosMensualidadesAdmin.length) return undefined;
+    const t = setTimeout(() => {
+      const filas = construirInformeDeportistas({ jugadores: jugadoresActivos, morosos: morososAdmin, pagos: pagosMensualidadesAdmin })
+        .map(({ montoDeuda: _sinMonto, id: _id, ...f }) => f);
+      api.informePagosAPI.publicarEstados(ANIO_INFORME, filas).catch(() => {});
+    }, 4000);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- jugadoresActivos se deriva de jugadoresAdmin
+  }, [publicaInformeStaff, jugadoresAdmin, morososAdmin, pagosMensualidadesAdmin]);
   const pupilosDisponiblesBase = jugadoresActivos.map((j, idx) => mapearJugadorAPupilo(j, idx));
 
   // Tras un PUT exitoso a /api/jugadores/:rut (apoderado o admin editando un
@@ -3152,6 +3211,16 @@ function App() {
     return score;
   };
 
+  const esHijoDeLaSesion = (j) => {
+    // Pupilos de la cuenta vinculada como familia (ej. el otro padre): el backend los marca.
+    if (j.es_pupilo_propio && normalizarRutComparacion(j.rut) !== rutUsuarioAutenticado) return true;
+    const rutApoderado = normalizarRutComparacion(j.rut_apoderado || '');
+    if (rutApoderado && rutUsuarioAutenticado && rutApoderado === rutUsuarioAutenticado) return true;
+
+    const correoApoderado = String(j.correo_apoderado || '').trim().toLowerCase();
+    return Boolean(correoUsuarioAutenticado) && correoApoderado === correoUsuarioAutenticado;
+  };
+
   const pupilosDisponibles = (() => {
     if (esJugadorAutenticado) {
       const propios = pupilosDisponiblesBase.filter((j) => normalizarRutComparacion(j.rut) === rutUsuarioAutenticado);
@@ -3161,20 +3230,15 @@ function App() {
       return mejor ? [mejor] : propios;
     }
 
-    if (esPerfilFamiliar) {
-      return pupilosDisponiblesBase.filter((j) => {
-        // Pupilos de la cuenta vinculada como familia (ej. el otro padre): el backend los marca.
-        if (j.es_pupilo_propio && normalizarRutComparacion(j.rut) !== rutUsuarioAutenticado) return true;
-        const rutApoderado = normalizarRutComparacion(j.rut_apoderado || '');
-        if (rutApoderado && rutUsuarioAutenticado && rutApoderado === rutUsuarioAutenticado) return true;
-
-        const correoApoderado = String(j.correo_apoderado || '').trim().toLowerCase();
-        return Boolean(correoUsuarioAutenticado) && correoApoderado === correoUsuarioAutenticado;
-      });
-    }
+    if (esPerfilFamiliar) return pupilosDisponiblesBase.filter(esHijoDeLaSesion);
 
     return pupilosDisponiblesBase;
   })();
+  // Hijos a cargo para Mi Cuenta y el aviso de pago. Staff ve todo el plantel,
+  // pero también puede ser apoderado: su cuenta solo muestra a sus propios hijos.
+  const pupilosFamilia = rolSesionNormalizado === 'staff'
+    ? pupilosDisponiblesBase.filter(esHijoDeLaSesion)
+    : pupilosDisponibles;
 
   useEffect(() => {
     if (!esJugadorAutenticado && !esPerfilFamiliar) return;
@@ -3245,6 +3309,8 @@ function App() {
     // "Pupilos" sin deportistas a cargo (ej. socio sin hijos) era una pestaña
     // vacía: se oculta hasta que la familia tenga al menos un pupilo.
     .filter((modulo) => !(modulo === 'jugador' && esPerfilFamiliarNav && pupilosDisponibles.length === 0))
+    // Staff solo tiene "Mi Cuenta" si es apoderado de algún deportista.
+    .filter((modulo) => !(modulo === 'perfil' && rolUsuario === 'staff' && pupilosFamilia.length === 0))
     .filter((modulo) => puedeVerPantalla(modulo));
   const LOCAL_PREVIEW_LABEL = 'MODO LOCAL · CAMBIOS INMEDIATOS';
   const mostrarApartadoLocal = (() => {
@@ -3286,21 +3352,25 @@ function App() {
   // ==========================================
   // Deja marcados los meses adeudados del aviso: en Mi Cuenta solo falta adjuntar el comprobante.
   const prepararPagoDesdeAviso = (lineasDeuda) => {
+    // Con deuda de un año anterior, Mi Cuenta muestra ese año: se marcan sus meses.
+    const anio = anioMasAntiguo(lineasDeuda);
     setMesesSeleccionados(Object.fromEntries(
-      lineasDeuda.filter((l) => l.tipo === 'pupilo').map((l) => [l.rut, mesesANumeros(l.meses)])
+      lineasDeuda.filter((l) => l.tipo === 'pupilo').map((l) => [l.rut, mesesANumeros(l.meses, anio)])
     ));
-    setMesesSocioIniciales(mesesANumeros(lineasDeuda.find((l) => l.tipo === 'socio')?.meses || []));
+    setMesesSocioIniciales(mesesANumeros(lineasDeuda.find((l) => l.tipo === 'socio')?.meses || [], anio));
+    setMatriculasIniciales(anio === ANIO_COBRO ? matriculasDeLineas(lineasDeuda) : []);
     setTipoPago('completo');
     setComprobanteSubido(false);
   };
-  const resumenDeudaFamilia = resumirDeudaFamilia({ pupilos: pupilosDisponibles, morosos: morososAdmin, sociosMorosos, cuentaPropia });
+  const resumenDeudaFamilia = resumirDeudaFamilia({ pupilos: pupilosFamilia, morosos: morososAdmin, sociosMorosos, cuentaPropia });
   // Mi Cuenta se usa en la pantalla normal y dentro del Modo Fácil (mismo flujo de pago).
   const panelMiCuenta = (
     <PerfilTesoreriaPanel
-      pupiloActivo={pupiloActivo}
+      // Staff: el deportista abierto en el plantel puede no ser su hijo.
+      pupiloActivo={rolUsuario === 'staff' && !pupilosFamilia.some((p) => p.rut === pupiloActivo?.rut) ? (pupilosFamilia[0] || null) : pupiloActivo}
       setPupiloActivo={setPupiloActivo}
       rolUsuario={rolUsuario}
-      pupilosDisponibles={pupilosDisponibles}
+      pupilosDisponibles={pupilosFamilia}
       cuentasAdmin={cuentasAdmin}
       cuentaPropia={cuentaPropia}
       pagosMensualidadesAdmin={pagosMensualidadesAdmin}
@@ -3321,6 +3391,8 @@ function App() {
       utmVigente={utmVigente}
       utmHistorico={utmHistorico}
       mesesSocioIniciales={mesesSocioIniciales}
+      matriculasIniciales={matriculasIniciales}
+      utmAnterior={utmAnterior}
     />
   );
 
@@ -3694,7 +3766,7 @@ function App() {
                 nominaCita={nominaCita}
                 setNominaCita={setNominaCita}
                 // Aviso pequeño de meses pendientes: va justo debajo de los cumpleaños.
-                avisoPago={(esPerfilFamiliarNav || rolUsuario === 'jugador') && puedeVerPantalla('perfil') ? (
+                avisoPago={(esPerfilFamiliarNav || rolUsuario === 'jugador' || (rolUsuario === 'staff' && pupilosFamilia.length > 0)) && puedeVerPantalla('perfil') ? (
                   <PagoRapidoMuro
                     resumen={resumenDeudaFamilia}
                     onPagar={(lineas) => { prepararPagoDesdeAviso(lineas); cambiarPantallaConLoader('perfil'); }}
@@ -3859,6 +3931,7 @@ function App() {
                 enviarPorWhatsApp={enviarPorWhatsApp}
                 utmVigente={utmVigente}
                 utmHistorico={utmHistorico}
+                utmAnterior={utmAnterior}
                 onNavegarPantalla={cambiarPantallaConLoader}
               />
             )}

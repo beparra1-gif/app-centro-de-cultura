@@ -72,7 +72,9 @@ test('al asignar apoderado a uno, pregunta antes de dárselo a sus hermanos', as
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HermanoA');
-  await page.getByRole('button', { name: 'Asignar apoderado' }).first().click();
+  // "Asignar apoderado" vive en el menú "Configurar" de la fila.
+  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('menuitem', { name: 'Asignar apoderado' }).click();
   const select = page.locator('select').filter({ has: page.locator('option', { hasText: 'E2E Apoderado' }) }).first();
   const valor = await select.locator('option', { hasText: 'E2E Apoderado' }).first().getAttribute('value');
   await select.selectOption(valor);

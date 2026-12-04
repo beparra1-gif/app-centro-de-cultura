@@ -1177,6 +1177,12 @@ export const configuracionAPI = {
     const response = await apiFetch(`${API_BASE_URL}/configuracion/tarifas`);
     return handleResponse(response);
   },
+  getMatricula: async () => handleResponse(await apiFetch(`${API_BASE_URL}/configuracion/matricula`)),
+  guardarMatricula: async (anio, valor) => handleResponse(await apiFetch(`${API_BASE_URL}/configuracion/matricula`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ anio, valor }),
+  })),
   guardarTarifas: async (historial) => {
     const response = await apiFetch(`${API_BASE_URL}/configuracion/tarifas`, {
       method: 'PUT',
@@ -1185,6 +1191,16 @@ export const configuracionAPI = {
     });
     return handleResponse(response);
   },
+};
+
+// Informe de pagos SIN montos: Tesorería publica los estados por mes; el staff los lee (sus categorías).
+export const informePagosAPI = {
+  getEstados: async () => handleResponse(await apiFetch(`${API_BASE_URL}/informe-pagos/estados`)),
+  publicarEstados: async (anio, filas) => handleResponse(await apiFetch(`${API_BASE_URL}/informe-pagos/estados`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ anio, filas }),
+  })),
 };
 
 export const notificacionesAppAPI = {

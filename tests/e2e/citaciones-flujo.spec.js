@@ -15,8 +15,9 @@ const dv = (cuerpo) => {
   const r = 11 - (suma % 11);
   return r === 11 ? '0' : r === 10 ? 'K' : String(r);
 };
-const SEGUNDA = { rut: `${BASE + 31}-${dv(BASE + 31)}`, nombres: 'E2E Segunda' };
-const BANCA = { rut: `${BASE + 30}-${dv(BASE + 30)}`, nombres: 'E2E Banca' };
+const SEGUNDA = { rut: `${BASE + 31}-${dv(BASE + 31)}`, nombres: 'Segunda E2E' };
+const BANCA = { rut: `${BASE + 30}-${dv(BASE + 30)}`, nombres: 'Banca E2E' };
+// Nombre corto único (nombre + apellido): con "E2E Segunda" los tres quedaban como "E2E Prueba".
 const extras = [SEGUNDA, BANCA];
 const COMPETENCIA = 'E2E Cita Liga';
 const PUSH_FALSO = 'https://localhost:9/push/e2e';
@@ -87,7 +88,7 @@ test('el admin crea la convocatoria por pasos y la publica', async ({ page }) =>
   // Paso 4: recién aquí aparecen, y solo los de la categoría elegida.
   await expect(page.getByText(/Rama masculina · Categoría SUB-13/)).toBeVisible();
   await expect(page.getByRole('group', { name: 'Citar a E2E HijoSocio Prueba' })).toHaveCount(0);
-  for (const [nombre, rol] of [['E2E Pupilo Prueba', 'Titular'], ['E2E Segunda Prueba', 'Titular'], ['E2E Banca Prueba', 'Banca']]) {
+  for (const [nombre, rol] of [['E2E Prueba', 'Titular'], ['Segunda Prueba', 'Titular'], ['Banca Prueba', 'Banca']]) {
     await page.getByRole('group', { name: `Citar a ${nombre}` }).getByRole('button', { name: rol }).click();
   }
   await expect(page.getByText('2/12 titulares')).toBeVisible();
@@ -112,7 +113,7 @@ test('el admin crea la convocatoria por pasos y la publica', async ({ page }) =>
   expect(grupo).toContain(`🏆 Competencia: ${COMPETENCIA}`);
   expect(grupo).toContain('📍 Lugar: Gimnasio E2E');
   expect(grupo).toContain('👥 JUGADORES CITADOS');
-  expect(grupo).toContain('• E2E Pupilo Prueba');
+  expect(grupo).toContain('• E2E Prueba');
   expect(grupo).toMatch(/Acá enlace para confirmar citación\n\S+\/\?partido=[a-f0-9]{32}$/);
   expect(grupo).not.toContain('maps');
   // El recordatorio individual va al teléfono del apoderado con el mismo enlace.
@@ -143,7 +144,7 @@ test('el enlace del grupo pide iniciar sesión y abre la citación solo a quien 
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   const modal = page.getByTestId('citaciones-pendientes');
   await expect(modal.getByRole('heading', { name: 'Citación' })).toBeVisible({ timeout: 15000 });
-  const pupilo = modal.locator('div', { has: page.getByText('E2E Pupilo Prueba fue citada/o') }).filter({ has: page.getByRole('button', { name: 'No podrá asistir' }) }).last();
+  const pupilo = modal.locator('div', { has: page.getByText('E2E Prueba fue citada/o') }).filter({ has: page.getByRole('button', { name: 'No podrá asistir' }) }).last();
   await expect(pupilo.getByTestId('tarjeta-partido').getByText('Gimnasio E2E', { exact: false })).toBeVisible();
   await pupilo.getByRole('button', { name: 'No podrá asistir' }).click();
   await pupilo.getByLabel('Motivo de la inasistencia').fill('Prueba en el colegio');
@@ -169,11 +170,11 @@ test('al entrar, el apoderado ve la ventana para responder y el Muro con % de ac
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   const modal = page.getByTestId('citaciones-pendientes');
   await expect(modal).toBeVisible({ timeout: 15000 });
-  await expect(modal.getByText('E2E Segunda Prueba fue citada/o')).toBeVisible();
-  await expect(modal.getByText('E2E Banca Prueba quedó en la banca (reserva)')).toBeVisible();
-  const segunda = modal.locator('div', { has: page.getByText('E2E Segunda Prueba fue citada/o') }).filter({ has: page.getByRole('button', { name: 'Confirmo asistencia' }) }).last();
+  await expect(modal.getByText('Segunda Prueba fue citada/o')).toBeVisible();
+  await expect(modal.getByText('Banca Prueba quedó en la banca (reserva)')).toBeVisible();
+  const segunda = modal.locator('div', { has: page.getByText('Segunda Prueba fue citada/o') }).filter({ has: page.getByRole('button', { name: 'Confirmo asistencia' }) }).last();
   await segunda.getByRole('button', { name: 'Confirmo asistencia' }).click();
-  await expect(page.getByText('Asistencia de E2E Segunda Prueba confirmada.')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Asistencia de Segunda Prueba confirmada.')).toBeVisible({ timeout: 10000 });
   expect((await conv(SEGUNDA.rut)).respuesta).toBe('si');
   await modal.getByRole('button', { name: 'Responder más tarde' }).click();
   await expect(modal).toHaveCount(0);
@@ -182,8 +183,8 @@ test('al entrar, el apoderado ve la ventana para responder y el Muro con % de ac
   await expect(page.getByText('50% aceptadas').first()).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('En banca (reserva)').first()).toBeVisible();
   // Lista solo con nombres (verde confirmó, rojo no asiste) y sin el texto repetido de la tarjeta.
-  await expect(page.getByLabel('E2E Segunda Prueba: Confirmado').first()).toHaveCSS('color', 'rgb(21, 128, 61)');
-  await expect(page.getByLabel('E2E Pupilo Prueba: No asiste').first()).toHaveCSS('color', 'rgb(185, 28, 28)');
+  await expect(page.getByLabel('Segunda Prueba: Confirmado').first()).toHaveCSS('color', 'rgb(21, 128, 61)');
+  await expect(page.getByLabel('E2E Prueba: No asiste').first()).toHaveCSS('color', 'rgb(185, 28, 28)');
   const post = page.locator('.ios-rrss-card', { hasText: `Citación Liga: ${COMPETENCIA}` }).first();
   await expect(post.getByTestId('tarjeta-partido')).toBeVisible();
   await expect(post.getByText(/Convocatoria oficial vs/)).toHaveCount(0);
@@ -199,7 +200,7 @@ test('el admin reemplaza con la banca a quien se bajó', async ({ page }) => {
   await encabezado.getByRole('button', { name: 'Ver detalle' }).click();
   await expect(page.getByText(/Quedan 11 cupos de titular/)).toBeVisible();
   await page.getByRole('button', { name: 'Subir a titular' }).click();
-  await expect(page.getByText('E2E Banca Prueba pasó a titular. Avísale por WhatsApp para que confirme.')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Banca Prueba pasó a titular. Avísale por WhatsApp para que confirme.')).toBeVisible({ timeout: 10000 });
   expect(await conv(BANCA.rut)).toMatchObject({ rol_convocatoria: 'titular', respuesta: 'pendiente' });
 });
 

@@ -85,6 +85,7 @@ import { coincideAlguna, mismoTexto, nombreCorto, unicosSinMayusculas } from '..
 import { mensajeCodigoActivacion, telefonoParaWhatsApp } from '../utils/codigoActivacion';
 import FiltroCategorias from './FiltroCategorias';
 import { tarifaVigente } from '../utils/beca';
+import { ANIO_COBRO } from '../utils/anioCobro';
 import CuotasPorMes from './CuotasPorMes';
 import AudienciaPartido from './AudienciaPartido';
 import { describirAudiencia } from '../utils/audienciaPartido';
@@ -100,7 +101,7 @@ const resolverUrlComprobante = (url = '') => absolutizarLogoUrl(url);
 
 const MESES_ABREV_RECAUDACION = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const NOMBRES_MESES_RECAUDACION = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-const ANIO_RECAUDACION = 2026;
+const ANIO_RECAUDACION = ANIO_COBRO;
 
 const esComprobanteImagen = (url = '') => /^data:image\//i.test(url) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
 
@@ -165,6 +166,7 @@ function SuperAdminPanel({
   enviarPorWhatsApp,
   utmVigente,
   utmHistorico,
+  utmAnterior = {},
   onNavegarPantalla,
 }) {
   const enviarAlerta = () => { showToast({ message: 'Notificación enviada por App y Correo a los destinatarios.', type: 'success' }); };
@@ -4260,6 +4262,7 @@ function SuperAdminPanel({
             setPageViewMode={setPagoViewModeTesoreria}
             utmVigente={utmVigente}
             utmHistorico={utmHistorico}
+            utmAnterior={utmAnterior}
             cuentaActivaAdmin={cuentaTesoreriaAdmin}
             setCuentaActivaAdmin={setCuentaTesoreriaAdmin}
             onIrAPagoManual={rolUsuario === 'super_admin' ? () => {
@@ -5996,6 +5999,7 @@ function SuperAdminPanel({
           objetivoInicial={pagoManualObjetivo}
           utmVigente={utmVigente}
           utmHistorico={utmHistorico}
+            utmAnterior={utmAnterior}
           onClose={() => {
             setMostrarFormularioPago(false);
             setPagoEditandoId(null);

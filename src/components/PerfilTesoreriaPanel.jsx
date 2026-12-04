@@ -12,6 +12,7 @@ import { CertificadosFamilia } from './Certificados';
 import { normalizarRol } from '../security/accessControl';
 import { partesFechaCalendario } from '../utils/fechas';
 import { asignarAbonoEnOrden, esPagoMatricula, resumirAbonosMes } from '../utils/abonosMes';
+import { ANIO_COBRO, claveMesAnio, limiteMesDeudaDe, primerMesMensualidad, resumenMatricula } from '../utils/anioCobro';
 import { estaActivo } from '../utils/estadoActivo';
 
 // Pago de cuota de socio (concepto "Mensualidad Socio"); todo lo demás es
@@ -105,7 +106,6 @@ function PerfilTesoreriaPanel({
   sociosMorosos,
   mesesSeleccionados,
   setMesesSeleccionados,
-  tipoPago,
   setTipoPago,
   montoAbono,
   setMontoAbono,
@@ -124,6 +124,8 @@ function PerfilTesoreriaPanel({
   mesesSocioIniciales = [],
   utmVigente,
   utmHistorico,
+  utmAnterior = {},
+  matriculasIniciales = [],
 }) {
   const [mostrarDetalleCuotaSocio, setMostrarDetalleCuotaSocio] = useState(false);
   const [archivoComprobante, setArchivoComprobante] = useState(null);
@@ -131,6 +133,9 @@ function PerfilTesoreriaPanel({
   const checkoutRef = useRef(null);
   const [subiendoComprobante, setSubiendoComprobante] = useState(false);
   const [errorComprobante, setErrorComprobante] = useState('');
+  // Abono extra (opcional): a qué cuota va y si completa lo adeudado o adelanta meses.
+  const [destinoAbono, setDestinoAbono] = useState('');
+  const [sentidoAbono, setSentidoAbono] = useState('adeudado');
   const [busquedaCuenta, setBusquedaCuenta] = useState('');
   // Cuenta seleccionada directo (sin pasar por un jugador) — necesario para
   // poder revisar la Tesorería de un socio que no tiene ningún deportista
@@ -144,6 +149,8 @@ function PerfilTesoreriaPanel({
   // pupilo; la de Cuota Socio es independiente para que el socio/apoderado
   // pueda pagar solo una, solo la otra, o ambas.
   const [mesesSocioSeleccionados, setMesesSocioSeleccionados] = useState(() => mesesSocioIniciales);
+  // Matrícula del año (desde 2027): ruts de los deportistas cuya matrícula se paga ahora.
+  const [matriculasSeleccionadas, setMatriculasSeleccionadas] = useState(() => matriculasIniciales);
   // Cuota de socio de las otras cuentas de la familia vinculada: { [rut]: number[] }.
   const [mesesOtrosSocios, setMesesOtrosSocios] = useState({});
 
@@ -223,7 +230,6 @@ function PerfilTesoreriaPanel({
   };
 
   const mesesBase = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-  const anioObjetivo = 2026;
   // cuentaSocioActiva gana siempre que exista: es una selección explícita de
   // un socio sin deportistas (ver seleccionarResultadoBusqueda). Si no, se
   // deriva del pupilo activo como antes.
@@ -290,6 +296,21 @@ function PerfilTesoreriaPanel({
   const perfilPrincipal = normalizarRol(cuentaActual?.perfil_principal || cuentaActual?.rol || '');
   // es_socio manda (el admin puede quitarlo); el perfil solo si la cuenta no trae el dato.
   const esSocio = typeof cuentaActual?.es_socio === 'boolean' ? cuentaActual.es_socio : ['socio', 'socio_apoderado', 'directiva'].includes(perfilPrincipal);
+
+  // Año que se muestra y se paga: lo adeudado de un año anterior va primero;
+  // al quedar en cero aparecen la matrícula y los meses del año en curso.
+  const deudasFamilia = [
+    ...pupilosActivos.map((p) => (morososAdmin || []).find((m) => normalizarRutComparacion(m?.rut || '') === normalizarRutComparacion(p.rut))),
+    esSocio ? (sociosMorosos || []).find((m) => normalizarRutComparacion(m?.rut || '') === rutCuentaNormalizado) : null,
+  ].filter(Boolean);
+  const aniosConDeudaAnterior = deudasFamilia.flatMap((m) => (m.deudaAnterior || []).map((d) => d.anio));
+  const anioObjetivo = aniosConDeudaAnterior.length ? Math.min(...aniosConDeudaAnterior) : ANIO_COBRO;
+  const hayDeudaAnioAnterior = anioObjetivo < ANIO_COBRO;
+  // Lo pendiente del año en curso mientras se paga el anterior (solo informativo).
+  const montoAnioEnCurso = deudasFamilia.reduce((suma, m) => (
+    suma + Math.max(0, Number(m.montoDeuda || 0) - (m.deudaAnterior || []).reduce((s, d) => s + d.monto, 0))
+  ), 0);
+  const utmDelAnio = anioObjetivo === ANIO_COBRO ? utmHistorico : utmAnterior;
 
   // Sin pupilo (socio revisado directo, sin deportistas) la deuda no vive en
   // morososAdmin (deuda de jugadores) sino en sociosMorosos (deuda de cuota
@@ -415,13 +436,14 @@ function PerfilTesoreriaPanel({
   }, {});
 
   const mesActual = new Date().getMonth() + 1;
-  const limiteMesDeuda = Math.max(0, mesActual - 1);
+  const limiteMesDeuda = limiteMesDeudaDe(anioObjetivo);
   // Inicio de cobro de la cuota de socio: el de la CUENTA (mes_inicio_cobro o
   // fecha_ingreso_socio), no la fecha de ingreso del hijo como antes. Misma
   // regla que getMesIngresoSocio en App.jsx.
   const inicioCobroSocioDe = (cuenta) => {
     const mesDesdeCampo = getMesNumero(cuenta?.mes_inicio_cobro || '');
-    if (mesDesdeCampo) return mesDesdeCampo;
+    // mes_inicio_cobro (sin año) rige para 2026; los años siguientes se cobran completos (igual que App.jsx).
+    if (mesDesdeCampo) return anioObjetivo === 2026 ? mesDesdeCampo : 1;
     const partes = partesFechaCalendario(cuenta?.fecha_ingreso_socio);
     if (partes) {
       if (partes.anio > anioObjetivo) return 13;
@@ -447,7 +469,7 @@ function PerfilTesoreriaPanel({
   const obtenerCuotaSocioDelMes = (mesNum) => {
     if (cuotaSocioBase > 0) return cuotaSocioBase;
     if (utmOverrideCuenta > 0) return Math.round(utmOverrideCuenta * 0.3);
-    const utmDelMes = Number(utmHistorico?.[mesNum]) || Number(utmVigente?.valor) || 71649;
+    const utmDelMes = Number(utmDelAnio?.[mesNum]) || Number(utmVigente?.valor) || 71649;
     return Math.round(utmDelMes * 0.3);
   };
 
@@ -475,7 +497,7 @@ function PerfilTesoreriaPanel({
   };
   const obtenerCuotaMensualPupilo = (pupilo = {}, mes = null) => (
     mes
-      ? obtenerCuotaJugador(pupilo, calcularCuotaDeportistasFamilia({ ...parametrosFamiliaPagos, mes }).cuotaReferencial, mes)
+      ? obtenerCuotaJugador(pupilo, calcularCuotaDeportistasFamilia({ ...parametrosFamiliaPagos, mes: claveMesAnio(anioObjetivo, mes) }).cuotaReferencial, claveMesAnio(anioObjetivo, mes))
       : obtenerCuotaJugador(pupilo, cuotaDeportistaReferencial)
   );
 
@@ -498,7 +520,7 @@ function PerfilTesoreriaPanel({
     return {
       ...resumen,
       estado: resolverEstadoMes({
-        resumen, sinCargo: noDebeMensualidad(pupilo), mesNumero, inicioCobro: obtenerInicioCobro(pupilo), limiteMesDeuda,
+        resumen, sinCargo: noDebeMensualidad(pupilo), mesNumero, inicioCobro: Math.max(obtenerInicioCobro(pupilo), primerMesMensualidad(anioObjetivo)), limiteMesDeuda,
       }),
     };
   };
@@ -520,7 +542,7 @@ function PerfilTesoreriaPanel({
       .map((p) => ({ estado: p.estado_pago, monto: p.monto_total_pagado }));
     const base = Number(cuenta.monto_mensual_base || 0);
     const utmCuenta = Number(cuenta.utm_valor_referencia || 0);
-    const cuota = base > 0 ? base : Math.round((utmCuenta || Number(utmHistorico?.[mesNumero]) || Number(utmVigente?.valor) || 71649) * 0.3);
+    const cuota = base > 0 ? base : Math.round((utmCuenta || Number(utmDelAnio?.[mesNumero]) || Number(utmVigente?.valor) || 71649) * 0.3);
     const resumen = resumirAbonosMes(pagosMes, cuota);
     return { ...resumen, estado: resolverEstadoMes({ resumen, sinCargo: false, mesNumero, inicioCobro: inicioCobroSocioDe(cuenta), limiteMesDeuda }) };
   };
@@ -538,12 +560,56 @@ function PerfilTesoreriaPanel({
   const totalJugadorSeleccionado = pupilosActivos.reduce((acc, p) => (
     acc + (mesesSeleccionados[p.rut] || []).reduce((suma, mesNum) => suma + resumenMesPupilo(p, mesNum).faltante, 0)
   ), 0);
-  const totalSeleccionado = totalSocioSeleccionado + totalJugadorSeleccionado;
+  // Matrícula del año en curso: solo cuando no queda deuda de años anteriores.
+  const matriculasPendientes = anioObjetivo === ANIO_COBRO ? pupilosActivos.map((p) => {
+    if (noDebeMensualidad(p)) return null;
+    const r = resumenMatricula({ pagos: pagosMensualidadesAdmin, rutJugador: p.rut, anio: anioObjetivo, anioIngreso: getAnioIngreso(p) });
+    const nombre = p.nombre || `${p.nombres || ''} ${p.apellido_paterno || ''}`.trim() || 'Deportista';
+    return r && !r.completo ? { rut: p.rut, nombre, ...r } : null;
+  }).filter(Boolean) : [];
+  const matriculasAPagar = matriculasPendientes.filter((m) => matriculasSeleccionadas.includes(m.rut) && !m.hayRevision);
+  const totalMatriculasSeleccionadas = matriculasAPagar.reduce((suma, m) => suma + m.faltante, 0);
+  const totalSeleccionado = totalSocioSeleccionado + totalJugadorSeleccionado + totalMatriculasSeleccionadas;
   const totalMesesSeleccionados = mesesSocioSeleccionados.length + totalMesesOtrosSocios + totalMesesJugadorSeleccionados;
-  const totalFinalPagar = tipoPago === 'completo' ? totalSeleccionado : (Number(montoAbono) || 0);
+  // Abono extra: se suma a los meses marcados (que se pagan completos). Va a UNA
+  // cuota (un hijo o la de socio: van a cuentas bancarias distintas) y completa
+  // lo adeudado del más antiguo al más nuevo, o adelanta desde este mes.
+  const opcionesAbono = [
+    ...(esSocio ? [{ clave: 'socio', etiqueta: 'Cuota de socio', resumenDe: resumenMesSocio, concepto: 'Mensualidad Socio', rutJugador: null, marcados: mesesSocioSeleccionados }] : []),
+    ...otrosSocios.map((c) => ({
+      clave: `socio-${c.rut}`, etiqueta: `Cuota de socio · ${`${c.nombres || ''} ${c.apellido_paterno || ''}`.trim()}`,
+      resumenDe: (m) => resumenMesOtroSocio(c, m), concepto: 'Mensualidad Socio', rutJugador: null, rutPagos: c.rut, correo: c.correo,
+      marcados: mesesOtrosSocios[c.rut] || [],
+    })),
+    ...pupilosActivos.map((pupilo) => ({
+      clave: `p-${pupilo.rut}`, etiqueta: pupilo.nombre || `${pupilo.nombres || ''} ${pupilo.apellido_paterno || ''}`.trim() || 'Deportista',
+      resumenDe: (m) => resumenMesPupilo(pupilo, m), concepto: 'Mensualidad', rutJugador: pupilo.rut,
+      marcados: mesesSeleccionados[pupilo.rut] || [],
+    })),
+  ];
+  const opcionAbono = opcionesAbono.find((o) => o.clave === destinoAbono) || opcionesAbono[0] || null;
+  const montoAbonoNum = Math.max(0, Math.round(Number(montoAbono) || 0));
+  const mesesParaAbono = (() => {
+    if (!opcionAbono) return [];
+    const libres = mesesBase.map((_, i) => i + 1).filter((m) => !opcionAbono.marcados.includes(m));
+    const estado = (m) => opcionAbono.resumenDe(m).estado;
+    const atrasados = libres.filter((m) => m <= limiteMesDeuda && ['pendiente', 'parcial'].includes(estado(m)));
+    const proximos = libres.filter((m) => m > limiteMesDeuda && ['futuro-calendario', 'parcial'].includes(estado(m)));
+    // Lo que sobre después de lo adeudado sigue adelantando meses.
+    return sentidoAbono === 'proximo' ? proximos : [...atrasados, ...proximos];
+  })();
+  const itemsAbono = opcionAbono ? mesesParaAbono.map((mesNumero) => ({
+    clave: `abono-${opcionAbono.clave}-${mesNumero}`, mesNumero, orden: mesNumero * 10 + 9, concepto: opcionAbono.concepto,
+    rutJugador: opcionAbono.rutJugador, rutPagos: opcionAbono.rutPagos, correo: opcionAbono.correo,
+    faltante: opcionAbono.resumenDe(mesNumero).faltante,
+  })) : [];
+  const repartoAbono = montoAbonoNum > 0 ? asignarAbonoEnOrden(montoAbonoNum, itemsAbono) : [];
+  const abonoEsSocio = opcionAbono?.concepto === 'Mensualidad Socio';
+  const hayAlgoQuePagar = totalMesesSeleccionados > 0 || repartoAbono.length > 0 || matriculasAPagar.length > 0;
+  const totalFinalPagar = totalSeleccionado + (repartoAbono.length > 0 ? montoAbonoNum : 0);
   // Con la barra fija de pago visible se agrega espacio al final de
   // .ios-main para que no tape el resumen ni el botón de abajo.
-  const barraPagoVisible = !comprobanteSubido && totalMesesSeleccionados > 0;
+  const barraPagoVisible = !comprobanteSubido && hayAlgoQuePagar;
   useEffect(() => {
     document.body.classList.toggle('con-barra-pago', barraPagoVisible);
     return () => document.body.classList.remove('con-barra-pago');
@@ -552,6 +618,9 @@ function PerfilTesoreriaPanel({
   // Reutilizable para ambas grillas (socio/deportista): solo 'pendiente' y
   // 'futuro-calendario' son seleccionables. 'pagado' y 'futuro-preingreso'
   // quedan bloqueados (mes ya pagado o anterior a la fecha de ingreso).
+  const textoMesSinCobro = (mes) => (mes === 1 && primerMesMensualidad(anioObjetivo) === 2
+    ? `Enero ${anioObjetivo} es solo matrícula: la mensualidad se cobra desde febrero.`
+    : 'Ese mes es anterior a la fecha de ingreso: no corresponde cobrarlo.');
   const toggleMesEnLista = (idMes, estado, lista, setLista) => {
     if (estado === 'pagado') return;
     if (estado === 'en-revision') {
@@ -559,7 +628,7 @@ function PerfilTesoreriaPanel({
       return;
     }
     if (estado === 'futuro-preingreso') {
-      showToast({ message: 'Ese mes es anterior a la fecha de ingreso: no corresponde cobrarlo.', type: 'error' });
+      showToast({ message: textoMesSinCobro(idMes), type: 'error' });
       return;
     }
     if (!['pendiente', 'parcial', 'futuro-calendario'].includes(estado)) return;
@@ -577,8 +646,10 @@ function PerfilTesoreriaPanel({
     setMesesSocioSeleccionados(esSocio ? adeudados(resumenMesSocio) : []);
     setMesesOtrosSocios(Object.fromEntries(otrosSocios.map((c) => [c.rut, adeudados((m) => resumenMesOtroSocio(c, m))])));
     setMesesSeleccionados(Object.fromEntries(pupilosActivos.map((p) => [p.rut, adeudados((m) => resumenMesPupilo(p, m))])));
+    const matriculasPorPagar = matriculasPendientes.filter((m) => !m.hayRevision).map((m) => m.rut);
+    setMatriculasSeleccionadas(matriculasPorPagar);
     setTipoPago('completo');
-    const hayAlgo = (esSocio && adeudados(resumenMesSocio).length > 0) || pupilosActivos.some((p) => adeudados((m) => resumenMesPupilo(p, m)).length > 0)
+    const hayAlgo = matriculasPorPagar.length > 0 || (esSocio && adeudados(resumenMesSocio).length > 0) || pupilosActivos.some((p) => adeudados((m) => resumenMesPupilo(p, m)).length > 0)
       || otrosSocios.some((c) => adeudados((m) => resumenMesOtroSocio(c, m)).length > 0);
     showToast(hayAlgo
       ? { message: 'Listo: marcamos todo lo adeudado. Revisa el total y adjunta un solo comprobante.', type: 'success' }
@@ -599,7 +670,7 @@ function PerfilTesoreriaPanel({
       return;
     }
     if (estado === 'futuro-preingreso') {
-      showToast({ message: 'Ese mes es anterior a la fecha de ingreso: no corresponde cobrarlo.', type: 'error' });
+      showToast({ message: textoMesSinCobro(idMes), type: 'error' });
       return;
     }
     if (!['pendiente', 'parcial', 'futuro-calendario'].includes(estado)) return;
@@ -635,8 +706,10 @@ function PerfilTesoreriaPanel({
     // solo paso (elegir archivo = enviar) sin esperar a que el state
     // archivoComprobante termine de propagarse (evita leer un valor viejo).
     const archivo = archivoDirecto || archivoComprobante;
-    if (totalMesesSeleccionados === 0) {
-      setErrorComprobante('Selecciona al menos un mes (cuota socio, deportista, o ambas) para registrar el pago.');
+    if (!hayAlgoQuePagar) {
+      setErrorComprobante(montoAbonoNum > 0
+        ? 'No hay meses disponibles para ese abono: elige otra cuota o "Próximos meses".'
+        : 'Marca al menos un mes o escribe un abono para registrar el pago.');
       return;
     }
 
@@ -682,6 +755,10 @@ function PerfilTesoreriaPanel({
       // más antiguo primero (antes se repartía en partes iguales, dejando
       // todos los meses a medias).
       const itemsAPagar = [
+        // Matrícula: va primero y se registra en enero del año ("ene-2027").
+        ...matriculasAPagar.map((m, i) => ({
+          clave: `mat-${m.rut}`, mesNumero: 1, orden: i, concepto: 'Matrícula', rutJugador: m.rut, faltante: m.faltante,
+        })),
         // La cuota de socio es de la CUENTA, no del hijo: sin rut_jugador.
         ...mesesSocioSeleccionados.map((mesNumero) => ({
           clave: `socio-${mesNumero}`, mesNumero, orden: mesNumero * 10, concepto: 'Mensualidad Socio', rutJugador: null,
@@ -696,13 +773,15 @@ function PerfilTesoreriaPanel({
           clave: `${pupilo.rut}-${mesNumero}`, mesNumero, orden: mesNumero * 10 + idxPupilo + 1, concepto: 'Mensualidad', rutJugador: pupilo.rut,
           faltante: resumenMesPupilo(pupilo, mesNumero).faltante,
         }))),
+        // El abono extra: solo los meses que alcanza a cubrir.
+        ...itemsAbono.filter((item) => repartoAbono.some((a) => a.clave === item.clave)),
       ].sort((a, b) => a.orden - b.orden);
 
-      const montosPorClave = new Map(
-        tipoPago === 'abono'
-          ? asignarAbonoEnOrden(monto, itemsAPagar).map((a) => [a.clave, a.monto])
-          : itemsAPagar.map((item) => [item.clave, item.faltante])
-      );
+      // Meses marcados: completos (su saldo). Abono: lo que le tocó a cada mes.
+      const montosPorClave = new Map([
+        ...itemsAPagar.map((item) => [item.clave, item.faltante]),
+        ...repartoAbono.map((a) => [a.clave, a.monto]),
+      ]);
 
       const pagosCreados = [];
       for (const item of itemsAPagar) {
@@ -721,6 +800,7 @@ function PerfilTesoreriaPanel({
       }
 
       setComprobanteSubido(true);
+      setMatriculasSeleccionadas([]);
       setPagosPendientesAdmin((prev) => [
         ...(Array.isArray(prev) ? prev : []),
         ...pagosCreados.filter(Boolean),
@@ -742,12 +822,19 @@ function PerfilTesoreriaPanel({
     ...(esSocio ? [lineaDeuda('socio', 'Cuota de socio', titular, resumenMesSocio)] : []),
     ...otrosSocios.map((c) => lineaDeuda(`socio-${c.rut}`, 'Cuota de socio', `${c.nombres || ''} ${c.apellido_paterno || ''}`.trim(), (m) => resumenMesOtroSocio(c, m))),
     ...pupilosActivos.map((p) => lineaDeuda(`pupilo-${p.rut}`, construirNombrePupilo(p), p.categoria || '', (m) => resumenMesPupilo(p, m))),
-  ].filter((l) => l.meses.length > 0);
+    // Matrícula vencida (terminado enero) y sin comprobante en revisión.
+    ...matriculasPendientes.filter((m) => m.vencida && !m.hayRevision).map((m) => ({
+      clave: `mat-${m.rut}`, nombre: `Matrícula ${anioObjetivo}`, detalle: m.nombre, meses: [], monto: m.faltante, matricula: true,
+    })),
+  ].filter((l) => l.meses.length > 0 || l.matricula);
   const totalAdeudado = lineasDeuda.reduce((suma, l) => suma + l.monto, 0);
   const mesesAdeudados = lineasDeuda.reduce((suma, l) => suma + l.meses.length, 0);
   // Panel contable: la familia ve el total de todos sus deportistas y cuotas;
   // Tesorería, el de la cuenta que está revisando.
   const deudaCabecera = esVistaAdmin ? { monto: montoDeudaTotal, meses: mesesAtraso } : { monto: totalAdeudado, meses: mesesAdeudados };
+  const textoDeudaCabecera = deudaCabecera.monto > 0
+    ? `Debes $${deudaCabecera.monto.toLocaleString('es-CL')}${deudaCabecera.meses > 0 ? ` · ${deudaCabecera.meses} ${deudaCabecera.meses === 1 ? 'mes adeudado' : 'meses adeudados'}` : ' · matrícula'}`
+    : 'Estás al día';
 
   const irASubirComprobante = () => {
     if (totalMesesSeleccionados === 0) {
@@ -951,10 +1038,16 @@ function PerfilTesoreriaPanel({
         </div>
       )}
 
+      {hayDeudaAnioAnterior && (
+        <p className="aviso-anio-anterior mt-15" role="note">
+          <b>Primero se paga lo adeudado {anioObjetivo}.</b> Al quedar al día verás la matrícula y los meses {ANIO_COBRO}
+          {montoAnioEnCurso > 0 ? ` (pendiente ${ANIO_COBRO}: $${montoAnioEnCurso.toLocaleString('es-CL')})` : ''}.
+        </p>
+      )}
       <section className="panel-contable mt-15" aria-label="Panel contable">
         <button
           type="button"
-          className={`card pc-cabecera ${deudaCabecera.meses > 0 ? 'debe' : 'ok'}`}
+          className={`card pc-cabecera ${deudaCabecera.monto > 0 ? 'debe' : 'ok'}`}
           aria-expanded={contableAbierto}
           onClick={() => setContableAbierto((v) => !v)}
         >
@@ -962,9 +1055,7 @@ function PerfilTesoreriaPanel({
           <span className="pc-texto">
             <strong>Panel contable {anioObjetivo}</strong>
             <span className="pc-estado">
-              {deudaCabecera.meses > 0
-                ? `Debes $${deudaCabecera.monto.toLocaleString('es-CL')} · ${deudaCabecera.meses} ${deudaCabecera.meses === 1 ? 'mes adeudado' : 'meses adeudados'}`
-                : 'Estás al día'}
+              {textoDeudaCabecera}
             </span>
             <small>{contableAbierto ? 'Ocultar detalle' : 'Pagar, ver meses y cuota mensual'}</small>
           </span>
@@ -1031,7 +1122,7 @@ function PerfilTesoreriaPanel({
                   nombre={item.mes}
                   estado={item.estado}
                   seleccionado={mesesSocioSeleccionados.includes(item.id)}
-                  esActual={item.id === mesActual}
+                  esActual={anioObjetivo === new Date().getFullYear() && item.id === mesActual}
                   faltante={item.faltante}
                   onClick={() => toggleMesSocio(item.id, item.estado)}
                 />
@@ -1056,7 +1147,7 @@ function PerfilTesoreriaPanel({
                     nombre={item.mes}
                     estado={item.estado}
                     seleccionado={(mesesOtrosSocios[c.rut] || []).includes(item.id)}
-                    esActual={item.id === mesActual}
+                    esActual={anioObjetivo === new Date().getFullYear() && item.id === mesActual}
                     faltante={item.faltante}
                     onClick={() => toggleMesOtroSocio(c.rut, item.id, item.estado)}
                   />
@@ -1088,7 +1179,7 @@ function PerfilTesoreriaPanel({
                     nombre={mes}
                     estado={estadoMes}
                     seleccionado={(mesesSeleccionados[pupilo.rut] || []).includes(mesNumero)}
-                    esActual={mesNumero === mesActual}
+                    esActual={anioObjetivo === new Date().getFullYear() && mesNumero === mesActual}
                     faltante={resumenMes.faltante}
                     onClick={() => toggleMesPupilo(pupilo.rut, mesNumero, estadoMes)}
                   />
@@ -1174,11 +1265,14 @@ function PerfilTesoreriaPanel({
                 })}
               </div>
             )}
-            <div className="desglose-row total-calc"><span>Total a Pagar:</span><strong>${totalSeleccionado.toLocaleString('es-CL')}</strong></div>
+            {repartoAbono.length > 0 && (
+              <div className="desglose-row"><span>Abono:</span><strong>${montoAbonoNum.toLocaleString('es-CL')}</strong></div>
+            )}
+            <div className="desglose-row total-calc"><span>Total a Pagar:</span><strong>${totalFinalPagar.toLocaleString('es-CL')}</strong></div>
 
-            {totalMesesSeleccionados === 0 && (
+            {!hayAlgoQuePagar && (
               <div style={{ fontSize: 'var(--texto-min)', color: 'var(--texto-secundario)', fontWeight: '700', marginTop: '6px' }}>
-                Selecciona meses pendientes o futuros (de la cuota socio, deportista, o ambas) para calcular y enviar la liquidación.
+                Marca los meses a pagar completos y/o escribe un abono abajo.
               </div>
             )}
 
@@ -1188,15 +1282,49 @@ function PerfilTesoreriaPanel({
               </div>
             )}
 
-            <div className="tipo-pago-grid mb-15 mt-15" style={{ display: 'flex', gap: '10px' }}>
-              <button className={`btn-metodo-pago ${tipoPago === 'completo' ? 'activo' : ''}`} onClick={() => setTipoPago('completo')}>Pago Mensualidades</button>
-              <button className={`btn-metodo-pago ${tipoPago === 'abono' ? 'activo' : ''}`} onClick={() => setTipoPago('abono')}>Abono Parcial</button>
-            </div>
+            {matriculasPendientes.length > 0 && (
+              <fieldset className="matricula-bloque mt-15">
+                <legend>Matrícula {anioObjetivo}</legend>
+                {matriculasPendientes.map((m) => (
+                  <label key={m.rut} className="checkbox-label-row">
+                    <input
+                      type="checkbox"
+                      disabled={m.hayRevision}
+                      checked={matriculasSeleccionadas.includes(m.rut) && !m.hayRevision}
+                      onChange={(e) => setMatriculasSeleccionadas((prev) => (e.target.checked ? [...prev, m.rut] : prev.filter((r) => r !== m.rut)))}
+                    />
+                    <span>{m.nombre} · ${m.faltante.toLocaleString('es-CL')}{m.hayRevision ? ' (comprobante en revisión)' : (m.abonado > 0 ? ' (saldo)' : '')}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
 
-            {tipoPago === 'abono' && (
-              <div className="input-group mb-15">
-                <label style={{ fontSize: '12px', fontWeight: 'bold' }}>Monto a abonar (CLP)</label>
-                <input type="number" className="form-input mt-5" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder="Ej: 15000" />
+            {opcionesAbono.length > 0 && (
+              <div className="abono-extra mt-15">
+                <label htmlFor="monto-abono"><strong>Agregar un abono</strong> <span>(opcional, además de los meses marcados)</span></label>
+                <input id="monto-abono" type="number" inputMode="numeric" min="0" className="form-input" value={montoAbono} onChange={(e) => setMontoAbono(e.target.value)} placeholder="Ej: 15000" />
+                {montoAbonoNum > 0 && (
+                  <>
+                    {opcionesAbono.length > 1 && (
+                      <select className="form-input" aria-label="Abonar a" value={opcionAbono?.clave || ''} onChange={(e) => setDestinoAbono(e.target.value)}>
+                        {opcionesAbono.map((o) => <option key={o.clave} value={o.clave}>{o.etiqueta}</option>)}
+                      </select>
+                    )}
+                    <div className="segment-control" role="radiogroup" aria-label="Hacia dónde va el abono">
+                      <button type="button" role="radio" aria-checked={sentidoAbono === 'adeudado'} className={`segment-btn ${sentidoAbono === 'adeudado' ? 'active' : ''}`} onClick={() => setSentidoAbono('adeudado')}>Lo adeudado</button>
+                      <button type="button" role="radio" aria-checked={sentidoAbono === 'proximo'} className={`segment-btn ${sentidoAbono === 'proximo' ? 'active' : ''}`} onClick={() => setSentidoAbono('proximo')}>Próximos meses</button>
+                    </div>
+                    <p className="abono-reparto" aria-live="polite">
+                      {repartoAbono.length > 0
+                        ? <>Se abona{opcionesAbono.length > 1 ? ` a ${opcionAbono.etiqueta}` : ''}: {repartoAbono.map((a) => {
+                          const item = itemsAbono.find((i) => i.clave === a.clave);
+                          const completa = a.monto >= item.faltante;
+                          return `${mesesBase[item.mesNumero - 1]} $${a.monto.toLocaleString('es-CL')}${completa ? ' (completo)' : ` (faltan $${(item.faltante - a.monto).toLocaleString('es-CL')})`}`;
+                        }).join(' · ')}</>
+                        : 'No hay meses disponibles para este abono: elige otra cuota o "Próximos meses".'}
+                    </p>
+                  </>
+                )}
               </div>
             )}
 
@@ -1206,10 +1334,10 @@ function PerfilTesoreriaPanel({
             </div>
             {/* Mensualidad y cuota de socio van a cuentas distintas: cada una con su monto. */}
             {pupilosActivos.length > 0 && (
-              <CuentaTransferencia cuenta={CUENTA_DEPORTISTAS} monto={tipoPago === 'completo' ? totalJugadorSeleccionado : 0} />
+              <CuentaTransferencia cuenta={CUENTA_DEPORTISTAS} monto={totalJugadorSeleccionado + totalMatriculasSeleccionadas + (repartoAbono.length > 0 && !abonoEsSocio ? montoAbonoNum : 0)} />
             )}
             {((esSocio && cuotaSocioAplicada > 0) || otrosSocios.length > 0) && (
-              <CuentaTransferencia cuenta={CUENTA_SOCIOS} monto={tipoPago === 'completo' ? totalSocioSeleccionado : 0} />
+              <CuentaTransferencia cuenta={CUENTA_SOCIOS} monto={totalSocioSeleccionado + (repartoAbono.length > 0 && abonoEsSocio ? montoAbonoNum : 0)} />
             )}
             <div id="mc-comprobante" style={{ marginTop: '10px', border: '1px solid rgba(0,122,255,0.2)', borderRadius: 'var(--radius-md)', padding: '12px', background: 'linear-gradient(180deg, rgba(0,122,255,0.07), rgba(0,122,255,0.02))' }}>
               {/* Un solo botón: al tocarlo abre el selector nativo de archivos
@@ -1246,22 +1374,22 @@ function PerfilTesoreriaPanel({
                 style={{
                   width: '100%',
                   border: 'none',
-                  cursor: subiendoComprobante ? 'wait' : (totalMesesSeleccionados === 0 ? 'not-allowed' : 'pointer'),
+                  cursor: subiendoComprobante ? 'wait' : (!hayAlgoQuePagar ? 'not-allowed' : 'pointer'),
                   // Deshabilitado sin meses elegidos: antes se veía igual de activo.
-                  opacity: subiendoComprobante ? 0.8 : (totalMesesSeleccionados === 0 ? 0.45 : 1),
-                  filter: totalMesesSeleccionados === 0 ? 'grayscale(0.6)' : 'none',
+                  opacity: subiendoComprobante ? 0.8 : (!hayAlgoQuePagar ? 0.45 : 1),
+                  filter: !hayAlgoQuePagar ? 'grayscale(0.6)' : 'none',
                   transition: 'opacity 0.2s ease, filter 0.2s ease',
                   padding: '14px 16px',
                   borderRadius: 'var(--radius-md)',
                 }}
                 onClick={() => inputComprobanteRef.current?.click()}
-                disabled={subiendoComprobante || totalMesesSeleccionados === 0}
+                disabled={subiendoComprobante || !hayAlgoQuePagar}
               >
                 <Camera size={24} color="var(--gris-secundario)" strokeWidth={1.5} />
                 <div>
                   <strong style={{ display: 'block', fontSize: '14px' }}>{subiendoComprobante ? 'Enviando comprobante...' : 'Adjuntar y Enviar Comprobante'}</strong>
-                  <span style={{ fontSize: 'var(--texto-min)', opacity: 0.8 }}>{totalMesesSeleccionados === 0
-                    ? 'Primero toca los meses que vas a pagar en las grillas de arriba.'
+                  <span style={{ fontSize: 'var(--texto-min)', opacity: 0.8 }}>{!hayAlgoQuePagar
+                    ? 'Primero toca los meses que vas a pagar o escribe un abono.'
                     : 'JPG, PNG, WEBP o PDF · Tesorería validará y marcará en verde los meses aprobados.'}</span>
                 </div>
               </button>
@@ -1368,7 +1496,11 @@ function PerfilTesoreriaPanel({
             className="barra-pago-resumen"
             onClick={() => checkoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           >
-            <span>{totalMesesSeleccionados} {totalMesesSeleccionados === 1 ? 'mes' : 'meses'} · ver detalle</span>
+            <span>{[
+              totalMesesSeleccionados > 0 ? `${totalMesesSeleccionados} ${totalMesesSeleccionados === 1 ? 'mes' : 'meses'}` : '',
+              matriculasAPagar.length > 0 ? 'matrícula' : '',
+              repartoAbono.length > 0 ? 'abono' : '',
+            ].filter(Boolean).join(' + ')} · ver detalle</span>
             <strong>${Number(totalFinalPagar || 0).toLocaleString('es-CL')}</strong>
           </button>
           <button

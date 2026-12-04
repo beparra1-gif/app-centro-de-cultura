@@ -2,7 +2,7 @@
 // grilla muestra cuánto falta, un abono completa los meses en orden y la
 // deuda descuenta lo ya abonado.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, pesosCL, textoMesesAdeudados } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -32,22 +32,20 @@ test('un abono parcial no completa el mes: muestra cuánto falta y descuenta la 
   await irAMiCuenta(page);
   await expect(mes(page, 'Ene')).toHaveClass(/mes-parcial/);
   await expect(mes(page, 'Ene')).toContainText('$20.000');
-  // 10 meses (ene–oct) adeudados, pero enero solo debe $20.000: 9×30.000 + 20.000.
-  await expect(page.getByText('10 meses adeudados')).toBeVisible();
-  await expect(page.getByText('Debes $290.000')).toBeVisible();
+  // Ene .. mes anterior adeudados, pero enero solo debe $20.000: (n-1)×30.000 + 20.000.
+  await expect(page.getByText(textoMesesAdeudados(MESES_VENCIDOS))).toBeVisible();
+  await expect(page.getByText(`Debes ${pesosCL((MESES_VENCIDOS - 1) * 30000 + 20000)}`)).toBeVisible();
   // Resumen del mes en curso.
   await expect(grilla(page).locator('.resumen-mes-actual')).toContainText(/abonado \$0 de \$30\.000/);
   await expect(grilla(page).locator('.resumen-mes-actual')).toContainText('Faltan $30.000');
 });
 
-test('un abono completa los meses en orden (primero el saldo de enero)', async ({ page }) => {
+test('un abono sin marcar meses completa lo adeudado en orden (primero el saldo de enero)', async ({ page }) => {
   await irAMiCuenta(page);
-  await mes(page, 'Ene').click();
-  await mes(page, 'Feb').click();
-  // Pago completo de lo seleccionado = saldo de enero + febrero.
-  await expect(page.locator('.barra-pago-fija')).toContainText('$50.000');
-  await page.getByRole('button', { name: 'Abono Parcial', exact: true }).click();
-  await page.getByPlaceholder('Ej: 15000').fill('40000');
+  await page.getByLabel(/Agregar un abono/).fill('40000');
+  await expect(page.locator('.abono-reparto')).toContainText('Ene $20.000 (completo)');
+  await expect(page.locator('.abono-reparto')).toContainText('Feb $20.000 (faltan $10.000)');
+  await expect(page.locator('.barra-pago-fija')).toContainText('$40.000');
   await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
 
@@ -64,6 +62,25 @@ test('aprobado el abono: enero pagado y febrero con saldo de $10.000', async ({ 
   await expect(mes(page, 'Ene')).toHaveClass(/mes-pagado/);
   await expect(mes(page, 'Feb')).toHaveClass(/mes-parcial/);
   await expect(mes(page, 'Feb')).toContainText('$10.000');
-  // Deuda: feb $10.000 + mar–oct 8×30.000.
-  await expect(page.getByText('Debes $250.000')).toBeVisible();
+  // Deuda: feb $10.000 + marzo .. mes anterior a $30.000.
+  await expect(page.getByText(`Debes ${pesosCL(10000 + (MESES_VENCIDOS - 2) * 30000)}`)).toBeVisible();
+});
+
+test('mes completo + abono a los próximos meses, con un solo comprobante', async ({ page }) => {
+  await irAMiCuenta(page);
+  await mes(page, 'Mar').click();
+  await page.getByLabel(/Agregar un abono/).fill('10000');
+  await page.getByRole('radio', { name: 'Próximos meses' }).click();
+  // El abono adelanta desde el mes en curso y se suma al mes marcado.
+  const mesActual = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][new Date().getMonth()];
+  await expect(page.locator('.abono-reparto')).toContainText(`${mesActual} $10.000 (faltan $20.000)`);
+  await expect(page.locator('.barra-pago-fija')).toContainText('$40.000');
+  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+
+  const filas = (await pool.query(
+    "SELECT meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND estado_pago = 'pendiente' ORDER BY id",
+    [JUGADORES.pupilo.rut]
+  )).rows.map((r) => [r.meses_correspondientes, Number(r.monto_total_pagado)]);
+  expect(filas).toEqual([['mar-2026', 30000], [`${mesActual.toLowerCase()}-2026`, 10000]]);
 });

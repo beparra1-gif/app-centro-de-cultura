@@ -6,7 +6,7 @@ import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import useModalAccesible from '../utils/useModalAccesible';
 import { calcularCuotaDeportistasFamilia, obtenerCuotaJugador, obtenerPorcentajeBeca, noDebeMensualidad } from '../utils/beca';
-import { ETIQUETA_ESTADO, MESES_INFORME, construirInformeDeportistas, construirInformeSocios } from '../utils/informeDeuda';
+import { ANIO_INFORME, ETIQUETA_ESTADO, MESES_INFORME, construirInformeDeportistas, construirInformeSocios } from '../utils/informeDeuda';
 import { normalizarRol } from '../security/accessControl';
 import { hermanosDe, normGrupoFamiliar } from '../utils/hermanos';
 import { cambioDeEstado, estaActivo } from '../utils/estadoActivo';
@@ -432,7 +432,7 @@ export default function FichaPersonaModal({
           {pestana === 'pagos' && (
             <>
               {esJugador
-                ? <GrillaMeses titulo="Mensualidad 2026" fila={filasMeses[0]} />
+                ? <GrillaMeses titulo={`Mensualidad ${ANIO_INFORME}`} fila={filasMeses[0]} />
                 : filasMeses.map((g) => <GrillaMeses key={g.titulo} titulo={g.titulo} fila={g.fila} />)}
               {!esJugador && filasMeses.length === 0 && <p className="tc-vacio">Esta cuenta no paga cuotas (no es socia ni tiene deportistas).</p>}
               <h4 className="fp-subtitulo">Historial de pagos</h4>

@@ -60,8 +60,9 @@ const normalizarHistorial = (historial) => {
 export const setHistorialTarifas = (historial) => { historialTarifas = normalizarHistorial(historial); };
 export const obtenerHistorialTarifas = () => historialTarifas;
 
-// mes: 1..12 del año del cobro (2026) o null = hoy.
+// mes: "AAAA-MM" (cualquier año), 1..12 de 2026 (formato antiguo) o null = hoy.
 const claveMes = (mes = null, anio = 2026) => {
+  if (typeof mes === 'string' && /^\d{4}-\d{2}$/.test(mes)) return mes;
   if (!mes) {
     const hoy = new Date();
     return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;

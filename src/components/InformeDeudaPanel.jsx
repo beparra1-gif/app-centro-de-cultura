@@ -21,15 +21,17 @@ const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 const SIMBOLO = { condonado: 'C', pagado: '✓', debe: '✕', parcial: '½', exento: 'B', 'no-aplica': '–', 'en-curso': '·', futuro: '' };
 const FILTROS_INICIALES = { texto: '', rama: 'todas', categoria: [], estado: 'con_deuda', mes: 'todos' };
 const ORDEN_INICIAL = { orden: 'deuda', dir: 'desc' };
-const accesoFila = (f) => ({ nombre: f.nombres || f.nombre, apellido: f.apellido, fechaNacimiento: f.fechaNacimiento, categoria: f.categoria, deuda: f.montoDeuda });
+const accesoFila = (f) => ({ nombre: f.nombres || f.nombre, apellido: f.apellido, fechaNacimiento: f.fechaNacimiento, categoria: f.categoria, deuda: f.montoDeuda || f.mesesDeuda });
 
-function FilaPersona({ f, mostrarCategoria = false }) {
+function FilaPersona({ f, mostrarCategoria = false, sinMontos = false }) {
   return (
     <tr>
       <th scope="row" className="id-nombre">
         {f.nombre}
         {mostrarCategoria && <span className="id-beca"> · {f.categoria}</span>}
         {f.beca > 0 && f.beca < 100 && <span className="id-beca"> beca {f.beca}%</span>}
+        {f.mesesAnteriores > 0 && <span className="id-beca"> · debe {f.mesesAnteriores} {f.mesesAnteriores === 1 ? 'mes' : 'meses'} de {ANIO_INFORME - 1}</span>}
+        {f.matricula && <span className="id-beca"> · matrícula {ANIO_INFORME} pendiente</span>}
       </th>
       {f.estados.map((e, i) => (
         <td key={MESES_INFORME[i]} className={`id-celda id-${e}`} title={`${MESES_INFORME[i]}: ${ETIQUETA_ESTADO[e]}`}>
@@ -37,12 +39,13 @@ function FilaPersona({ f, mostrarCategoria = false }) {
         </td>
       ))}
       <td className="id-num">{f.mesesDeuda || ''}</td>
-      <td className="id-num id-monto">{f.montoDeuda > 0 ? pesos(f.montoDeuda) : ''}</td>
+      {!sinMontos && <td className="id-num id-monto">{f.montoDeuda > 0 ? pesos(f.montoDeuda) : ''}</td>}
     </tr>
   );
 }
 
-export default function InformeDeudaPanel({ jugadores = [], cuentas = [], morosos = [], sociosMorosos = [], pagos = [] }) {
+// Staff: filasPrecalculadas (del servidor, sin montos) + sinMontos: solo deportistas, sin dinero ni cierre de mes.
+export default function InformeDeudaPanel({ jugadores = [], cuentas = [], morosos = [], sociosMorosos = [], pagos = [], filasPrecalculadas = null, sinMontos = false, actualizado = null }) {
   const [tipo, setTipo] = useState('deportistas');
   // Filtros, orden y agrupación se recuerdan en este dispositivo (no la búsqueda).
   const [filtrosGuardados, setFiltrosGuardados] = usePreferenciaLocal('informeDeuda.filtros', FILTROS_INICIALES, (v) => v && typeof v === 'object');
@@ -65,7 +68,7 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
   const informeRef = useRef(null);
   const set = (clave) => (e) => setFiltros((f) => ({ ...f, [clave]: e.target.value }));
 
-  const filasDeportistas = useMemo(() => construirInformeDeportistas({ jugadores, morosos, pagos }), [jugadores, morosos, pagos]);
+  const filasDeportistas = useMemo(() => filasPrecalculadas || construirInformeDeportistas({ jugadores, morosos, pagos }), [filasPrecalculadas, jugadores, morosos, pagos]);
   const filasSocios = useMemo(() => construirInformeSocios({ cuentas, sociosMorosos, pagos }), [cuentas, sociosMorosos, pagos]);
   const esDeportistas = tipo === 'deportistas';
   const base = esDeportistas ? filasDeportistas : filasSocios;
@@ -140,17 +143,17 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
 
   const descargarCsv = () => {
     const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const cabecera = [esDeportistas ? 'Categoría' : '', esDeportistas ? 'Rama' : '', 'Nombre', 'RUT', ...MESES_INFORME, 'Meses adeudados', 'Monto adeudado']
+    const cabecera = [esDeportistas ? 'Categoría' : '', esDeportistas ? 'Rama' : '', 'Nombre', 'RUT', ...MESES_INFORME, 'Meses adeudados', ...(sinMontos ? [] : ['Monto adeudado'])]
       .filter((c, i) => esDeportistas || i > 1);
     const lineas = grupos.flatMap((g) => g.filas.map((f) => [
       ...(esDeportistas ? [f.categoria, f.rama] : []),
-      f.nombre, f.rut, ...f.estados.map((e) => ETIQUETA_ESTADO[e]), f.mesesDeuda, Math.round(f.montoDeuda),
+      f.nombre, f.rut, ...f.estados.map((e) => ETIQUETA_ESTADO[e]), f.mesesDeuda, ...(sinMontos ? [] : [Math.round(f.montoDeuda)]),
     ]));
     const csv = [cabecera, ...lineas].map((l) => l.map(celda).join(';')).join('\r\n');
     descargar(new Blob([`${String.fromCharCode(0xFEFF)}${csv}`], { type: 'text/csv;charset=utf-8' }), 'csv');
   };
 
-  const selectorTipo = (
+  const selectorTipo = sinMontos ? null : (
     <div className="segment-control id-tipo" role="tablist" aria-label="Tipo de informe">
       {[['deportistas', 'Deportistas por categoría'], ['socios', 'Socios'], ['cierre', 'Cierre de mes']].map(([valor, etiqueta]) => (
         <button key={valor} type="button" role="tab" aria-selected={tipo === valor} className={`segment-btn ${tipo === valor ? 'active' : ''}`} onClick={() => setTipo(valor)}>
@@ -230,14 +233,14 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
         <div ref={informeRef} className="id-informe">
           <header className="id-cabecera">
             <div>
-              <h3>Informe de deuda {ANIO_INFORME} — {esDeportistas ? 'Deportistas' : 'Socios'}</h3>
-              <p>{descripcionCompleta} · al {hoyLocalISO().split('-').reverse().join('-')}</p>
+              <h3>{sinMontos ? 'Informe de pagos' : 'Informe de deuda'} {ANIO_INFORME} — {esDeportistas ? 'Deportistas' : 'Socios'}</h3>
+              <p>{descripcionCompleta} · al {(actualizado ? new Date(actualizado).toLocaleDateString('es-CL') : hoyLocalISO().split('-').reverse().join('-'))}</p>
             </div>
             <div className="id-totales">
               <span><b>{totales.personas}</b> {totales.personas === 1 ? 'persona' : 'personas'}</span>
               <span><b>{totales.conDeuda}</b> con deuda</span>
               <span><b>{totales.meses}</b> meses</span>
-              <span><b>{pesos(totales.monto)}</b></span>
+              {!sinMontos && <span><b>{pesos(totales.monto)}</b></span>}
             </div>
           </header>
 
@@ -250,7 +253,7 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
                   <th scope="col" className="id-nombre">Nombre</th>
                   {MESES_INFORME.map((m) => <th key={m} scope="col" className="id-mes">{m}</th>)}
                   <th scope="col" className="id-num">Meses</th>
-                  <th scope="col" className="id-num">Monto</th>
+                  {!sinMontos && <th scope="col" className="id-num">Monto</th>}
                 </tr>
               </thead>
               {grupos.map((g) => (
@@ -261,10 +264,10 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
                         {g.categoria} · {g.filas.length} {g.filas.length === 1 ? 'deportista' : 'deportistas'}{g.conDeuda ? ` · ${g.conDeuda} con deuda` : ''}
                       </th>
                       <td className="id-num">{g.mesesDeuda || ''}</td>
-                      <td className="id-num id-monto">{g.montoDeuda > 0 ? pesos(g.montoDeuda) : ''}</td>
+                      {!sinMontos && <td className="id-num id-monto">{g.montoDeuda > 0 ? pesos(g.montoDeuda) : ''}</td>}
                     </tr>
                   )}
-                  {g.filas.map((f) => <FilaPersona key={f.id} f={f} mostrarCategoria={esDeportistas && !agrupado} />)}
+                  {g.filas.map((f) => <FilaPersona key={f.id} f={f} mostrarCategoria={esDeportistas && !agrupado} sinMontos={sinMontos} />)}
                 </tbody>
               ))}
             </table>

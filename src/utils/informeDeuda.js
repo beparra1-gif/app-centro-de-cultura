@@ -7,7 +7,9 @@ import { partesFechaCalendario } from './fechas';
 import { noDebeMensualidad, obtenerPorcentajeBeca } from './beca';
 
 import { coincideAlguna, mismoTexto } from './texto';
-export const ANIO_INFORME = 2026;
+import { ANIO_COBRO, ANIO_INICIO_COBRO, primerMesMensualidad } from './anioCobro';
+// Año en curso (2026, 2027…): lo adeudado de años anteriores va en mesesDeuda/montoDeuda.
+export const ANIO_INFORME = ANIO_COBRO;
 export const MESES_INFORME = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
 // pagado | condonado | debe | parcial | exento | no-aplica (antes de su
@@ -35,14 +37,16 @@ export const limitesInforme = (hoy = new Date()) => {
 // Mismas reglas que getAnioIngreso/getMesIngreso (App.jsx).
 export const inicioCobroJugador = (j = {}) => {
   let anio = [j.anio_ingreso, j['año_ingreso']].map(Number).find((n) => Number.isFinite(n) && n >= 2000 && n <= 2100);
-  if (!anio) anio = Number((String(j.fecha_ingreso || '').match(/(20\d{2})/) || [])[1]) || ANIO_INFORME;
+  if (!anio) anio = Number((String(j.fecha_ingreso || '').match(/(20\d{2})/) || [])[1]) || ANIO_INICIO_COBRO;
   if (anio > ANIO_INFORME) return 13;
-  if (anio < ANIO_INFORME) return 1;
-  return mesDesdeTexto(j.mes_inicio_cobro) || partesFechaCalendario(j.fecha_ingreso)?.mes || 1;
+  // Desde 2027 enero es solo matrícula: la mensualidad parte en febrero.
+  const desde = anio < ANIO_INFORME ? 1 : (mesDesdeTexto(j.mes_inicio_cobro) || partesFechaCalendario(j.fecha_ingreso)?.mes || 1);
+  return Math.max(desde, primerMesMensualidad(ANIO_INFORME));
 };
 export const inicioCobroSocio = (c = {}) => {
+  // mes_inicio_cobro (sin año) rige para 2026, igual que App.jsx.
   const desdeCampo = mesDesdeTexto(c.mes_inicio_cobro);
-  if (desdeCampo) return desdeCampo;
+  if (desdeCampo) return ANIO_INFORME === 2026 ? desdeCampo : 1;
   const partes = partesFechaCalendario(c.fecha_ingreso_socio);
   if (!partes) return 1;
   if (partes.anio > ANIO_INFORME) return 13;
@@ -107,6 +111,9 @@ export const construirInformeDeportistas = ({ jugadores = [], morosos = [], pago
         estados: estadosDelAnio({ inicio: inicioCobroJugador(j), deuda, exento, limite, mesActual, condonados: condonadosPorRut.get(normalizarRut(j.rut_jugador)) }),
         mesesDeuda: Number(deuda?.mesesDeuda || 0),
         montoDeuda: Number(deuda?.montoDeuda || 0),
+        // Meses adeudados de años anteriores (incluidos en mesesDeuda) y matrícula vencida.
+        mesesAnteriores: (deuda?.deudaAnterior || []).reduce((s, d) => s + d.meses.length, 0),
+        matricula: Boolean(deuda?.matricula),
       };
     });
 };
@@ -129,6 +136,7 @@ export const construirInformeSocios = ({ cuentas = [], sociosMorosos = [], pagos
         estados: estadosDelAnio({ inicio: inicioCobroSocio(c), deuda, exento: false, limite, mesActual, condonados: condonadosPorRut.get(normalizarRut(c.rut)) }),
         mesesDeuda: Number(deuda?.mesesDeuda || 0),
         montoDeuda: Number(deuda?.montoDeuda || 0),
+        mesesAnteriores: (deuda?.deudaAnterior || []).reduce((s, d) => s + d.meses.length, 0),
       };
     });
 };
@@ -147,8 +155,9 @@ export const filtrarInforme = (filas = [], { texto = '', rama = 'todas', categor
   return filas.filter((f) => {
     if (rama !== 'todas' && !mismoTexto(f.rama, rama)) return false;
     if (!coincideAlguna(categorias, f.categoria)) return false;
-    if (estado === 'con_deuda' && f.mesesDeuda <= 0) return false;
-    if (estado === 'al_dia' && f.mesesDeuda > 0) return false;
+    const debe = f.mesesDeuda > 0 || f.matricula;
+    if (estado === 'con_deuda' && !debe) return false;
+    if (estado === 'al_dia' && debe) return false;
     if (idxMes >= 0 && !['debe', 'parcial'].includes(f.estados[idxMes])) return false;
     if (q && !sinTildes(`${f.nombre} ${f.rut}`).includes(q)) return false;
     return true;

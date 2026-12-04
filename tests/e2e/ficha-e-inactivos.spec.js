@@ -2,7 +2,7 @@
 // tarifa de pupilo de socio aunque la ficha no esté vinculada a una cuenta;
 // y los inactivos desaparecen de Tesorería e informes.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, MESES_VENCIDOS, pesosCL } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const dv = (cuerpo) => {
@@ -64,8 +64,8 @@ test('pupilo de socio sin cuenta vinculada: se cobra $15.000, no $30.000', async
   const fila = page.locator('article.tc-fila', { hasText: 'E2E Suelto' });
   // La deuda se calcula cuando terminan de cargar los pagos.
   await expect(fila).toBeVisible({ timeout: 20000 });
-  // Ingresó en 2025: debe enero a octubre = 10 × $15.000.
-  await expect(fila.locator('.tc-fila-total')).toContainText('$150.000');
+  // Ingresó en 2025: debe enero .. mes anterior, a $15.000 cada uno.
+  await expect(fila.locator('.tc-fila-total')).toContainText(pesosCL(MESES_VENCIDOS * 15000));
 });
 
 test('un deportista inactivo desaparece de Por cobrar y de Informes (y sigue en Usuarios)', async ({ page }) => {

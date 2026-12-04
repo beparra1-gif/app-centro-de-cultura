@@ -4410,6 +4410,9 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .tf-fila .form-input { margin: 0; min-height: var(--toque-min); }
 .tf-campos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 @media (max-width: 640px) { .tf-campos { grid-template-columns: 1fr 1fr; } }
+.tf-matricula .tf-campos { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.tf-matricula-fila { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.tf-matricula-fila .form-input { flex: 1; min-width: 0; }
 
 /* Pago manual: modo de registro */
 .pf-modos .segment-control { margin-bottom: 10px; }
@@ -4820,3 +4823,15 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .mf-ficha dl div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--borde-suave); padding-bottom: 8px; }
 .mf-ficha dt { font-weight: 900; }
 .mf-ficha dd { margin: 0; text-align: right; }
+
+/* Mi Cuenta: abono opcional que se suma a los meses marcados. */
+.abono-extra { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--borde); border-radius: var(--radius-md); background: var(--fondo-card-sutil, transparent); }
+.abono-extra label { font-size: 13px; color: var(--texto-principal); }
+.abono-extra label span { font-size: 12px; color: var(--texto-secundario); font-weight: 600; }
+.abono-extra .segment-btn { flex: 1; }
+/* Cambio de año: aviso de deuda del año anterior y matrícula seleccionable. */
+.aviso-anio-anterior { margin-bottom: 0; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--estado-pendiente-borde); background: var(--estado-pendiente-fondo); color: var(--estado-pendiente-texto); font-size: 13px; font-weight: 700; line-height: 1.45; }
+.matricula-bloque { display: grid; gap: 6px; margin-inline: 0; padding: 12px; border: 1px solid var(--borde); border-radius: var(--radius-md); }
+.matricula-bloque legend { padding: 0 4px; font-size: 13px; font-weight: 800; color: var(--texto-principal); }
+.matricula-bloque .checkbox-label-row { min-height: var(--toque-min); font-size: 13px; font-weight: 700; color: var(--texto-principal); }
+.abono-reparto { margin: 0; font-size: 13px; font-weight: 700; color: var(--texto-secundario); line-height: 1.45; }

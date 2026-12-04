@@ -4,7 +4,7 @@
 // 2) el admin los ve en Tesorería → "Comprobantes enviados" y los aprueba;
 // 3) el apoderado vuelve a entrar y ve Ene/Feb como pagados y la deuda baja.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, pesosCL, textoMesesAdeudados } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 // PNG 1x1 válido.
@@ -25,7 +25,7 @@ const grillaPupilo = (page) => page.locator('.grid-12-meses, .lista-12-meses').l
 test('apoderado informa pago de Ene+Feb con comprobante', async ({ page }, testInfo) => {
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   await abrirMiCuenta(page);
-  await expect(page.getByText('10 meses adeudados')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(textoMesesAdeudados(MESES_VENCIDOS))).toBeVisible({ timeout: 10000 });
 
   const grilla = grillaPupilo(page);
   await grilla.locator('button.mes-box', { hasText: 'Ene' }).click();
@@ -79,11 +79,11 @@ test('admin aprueba los comprobantes en Tesorería', async ({ page }, testInfo) 
   expect(pagos.map((p) => p.estado_pago)).toEqual(['aprobado', 'aprobado']);
 });
 
-test('apoderado ve Ene/Feb pagados y deuda de 8 meses', async ({ page }, testInfo) => {
+test('apoderado ve Ene/Feb pagados y la deuda baja en 2 meses', async ({ page }, testInfo) => {
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   await abrirMiCuenta(page);
-  await expect(page.getByText('8 meses adeudados')).toBeVisible({ timeout: 10000 });
-  await expect(page.getByText('Debes $240.000')).toBeVisible();
+  await expect(page.getByText(textoMesesAdeudados(MESES_VENCIDOS - 2))).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(`Debes ${pesosCL((MESES_VENCIDOS - 2) * 30000)}`)).toBeVisible();
   const grilla = grillaPupilo(page);
   await expect(grilla.locator('button.mes-box', { hasText: 'Ene' })).toHaveClass(/mes-pagado/);
   await expect(grilla.locator('button.mes-box', { hasText: 'Feb' })).toHaveClass(/mes-pagado/);
@@ -102,12 +102,12 @@ test('resumen de deuda y grilla cuentan los mismos meses (ingreso en marzo)', as
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   await abrirMiCuenta(page);
   const texto = await page.getByText(/\d+ mes(es)? adeudados?/).first().innerText({ timeout: 10000 });
-  // "Debes $240.000 · 8 meses adeudados": el número que va antes de "mes".
+  // "Debes $X · N meses adeudados": el número que va antes de "mes".
   const mesesResumen = Number(texto.match(/(\d+) mes/)[1]);
   const mesesGrilla = await grillaPupilo(page).locator('button.mes-box.mes-pendiente').count();
   expect(mesesGrilla, `grilla=${mesesGrilla} vs resumen=${mesesResumen}`).toBe(mesesResumen);
-  // Regla del club: se cobra DESDE el mes de ingreso (marzo..octubre = 8).
-  expect(mesesResumen).toBe(8);
+  // Regla del club: se cobra DESDE el mes de ingreso (marzo .. mes anterior).
+  expect(mesesResumen).toBe(MESES_VENCIDOS - 2);
   const grilla = grillaPupilo(page);
   await expect(grilla.locator('button.mes-box', { hasText: 'Mar' })).toHaveClass(/mes-pendiente/);
   await expect(grilla.locator('button.mes-box', { hasText: 'Feb' })).toHaveClass(/mes-futuro-preingreso/);
