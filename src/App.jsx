@@ -67,6 +67,7 @@ const PerfilTesoreriaPanel = lazy(() => import('./components/PerfilTesoreriaPane
 const StaffAsistenciaPanel = lazy(() => import('./components/StaffAsistenciaPanel'));
 const AcademiaPanel = lazy(() => import('./components/AcademiaPanel'));
 const TarjetaJugadorPanel = lazy(() => import('./components/TarjetaJugadorPanel'));
+const PaseTorneoPanel = lazy(() => import('./components/PaseTorneoPanel'));
 const ModoSimplePanel = lazy(() => import('./components/ModoSimplePanel'));
 const PushToast = lazy(() => import('./components/PushToast'));
 const PushHistorialModal = lazy(() => import('./components/PushHistorialModal'));
@@ -3830,7 +3831,10 @@ function App() {
               />
             )}
             {puedeVerPantalla('perfil') && pantallaActiva === 'perfil' && panelMiCuenta}
-            {puedeVerPantalla('jugador') && pantallaActiva === 'jugador' && (
+            {puedeVerPantalla('jugador') && pantallaActiva === 'jugador' && usuarioAutenticado?.id_torneo && (
+              <PaseTorneoPanel usuarioAutenticado={usuarioAutenticado} />
+            )}
+            {puedeVerPantalla('jugador') && pantallaActiva === 'jugador' && !usuarioAutenticado?.id_torneo && (
               <TarjetaJugadorPanel
                 usuarioAutenticado={usuarioAutenticado}
                 pupiloActivo={pupiloActivo}

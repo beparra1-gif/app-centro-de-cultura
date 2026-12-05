@@ -1760,6 +1760,8 @@ export const torneosAPI = {
       votarMvpPartido: (id, idPartido, idParticipante) => json('POST', `${API_BASE_URL}/torneos/${id}/partidos/${idPartido}/mvp`, { id_participante: idParticipante }),
       rankingPronosticos: (id) => json('GET', `${API_BASE_URL}/torneos/${id}/ranking-pronosticos`),
       pronosticar: (id, idPartido, lado, dispositivo) => json('POST', `${API_BASE_URL}/torneos/${id}/partidos/${idPartido}/pronostico`, { lado, dispositivo }),
+      miSesion: (id) => json('GET', `${API_BASE_URL}/torneos/${id}/mi-sesion`),
+      subirMiFoto: (id, formData) => apiFetch(`${API_BASE_URL}/torneos/${id}/mi-foto`, { method: 'POST', headers: h(), body: formData }).then(handleResponse),
     };
   },
   participantes: {

@@ -43,7 +43,7 @@ const firmarTokenTorneo = (idTorneo, rut, clubSuperAdmin) => jwt.sign({ t: Numbe
 
 // Participaciones vigentes de ese RUT en el torneo (puede ser staff de varias categorías).
 const participacionesDe = async (idTorneo, rut) => (await pool.query(
-  `SELECT p.id, p.tipo, p.nombre, p.rut, p.numero, p.posicion, p.id_equipo, e.nombre_equipo, e.categoria, e.logo_url,
+  `SELECT p.id, p.tipo, p.nombre, p.rut, p.numero, p.posicion, p.foto_url, p.id_equipo, e.nombre_equipo, e.categoria, e.logo_url,
           e.color_primario, e.color_secundario
    FROM torneo_participantes p JOIN torneo_equipos e ON e.id_equipo = p.id_equipo
    WHERE p.id_torneo = $1 AND p.rut = $2 ORDER BY e.categoria`,
@@ -53,7 +53,7 @@ const participacionesDe = async (idTorneo, rut) => (await pool.query(
 // El super admin no está en ningún plantel: se le da el rol de staff en todos
 // los equipos (categorías) de ese club dentro del torneo.
 const participacionesSuperAdmin = async (idTorneo, rut, club) => (await pool.query(
-  `SELECT NULL::int AS id, 'staff' AS tipo, 'Super admin' AS nombre, $2::text AS rut, NULL AS numero, '' AS posicion,
+  `SELECT NULL::int AS id, 'staff' AS tipo, 'Super admin' AS nombre, $2::text AS rut, NULL AS numero, '' AS posicion, NULL AS foto_url,
           e.id_equipo, e.nombre_equipo, e.categoria, e.logo_url, e.color_primario, e.color_secundario
    FROM torneo_equipos e WHERE e.id_torneo = $1 AND LOWER(TRIM(e.nombre_equipo)) = $3 ORDER BY e.categoria`,
   [idTorneo, rut, String(club || '').trim().toLowerCase()]
@@ -2266,6 +2266,8 @@ const ensureTorneoEquiposTable = async () => {
     )
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS torneo_participantes_rut_idx ON torneo_participantes (id_torneo, rut)`);
+  // Foto del pase del torneo: la sube el mismo participante.
+  await pool.query(`ALTER TABLE torneo_participantes ADD COLUMN IF NOT EXISTS foto_url TEXT`);
   // Pronóstico "¿quién gana?": uno por persona/dispositivo y partido, editable hasta que empiece.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS torneo_pronosticos (
@@ -12315,6 +12317,25 @@ app.post('/api/torneos/:id/acceso', accesoTorneoRateLimiter, async (req, res) =>
 });
 
 app.get('/api/torneos/:id/mi-sesion', authTorneo, (req, res) => res.json(req.participante));
+
+// El participante sube la foto de su pase (queda en todas sus categorías del torneo).
+app.post('/api/torneos/:id/mi-foto', authTorneo, uploadLogoMemoria.single('archivo'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Debes seleccionar una foto.' });
+  if (!req.participante.participaciones.some((p) => p.id)) return res.status(400).json({ error: 'Solo las personas del plantel pueden subir foto.' });
+  try {
+    const filename = `foto-torneo-${req.params.id}-${req.participante.rut}-${Date.now()}${path.extname(req.file.originalname).toLowerCase() || '.jpg'}`;
+    await pool.query(
+      `INSERT INTO logo_assets (nombre, tipo, filename, mime_type, file_data) VALUES ($1, 'foto-jugador', $2, $3, $4)`,
+      [`Foto torneo ${req.participante.rut}`, filename, req.file.mimetype, req.file.buffer]
+    );
+    const fotoUrl = `/api/logo-assets/file/${encodeURIComponent(filename)}`;
+    await pool.query('UPDATE torneo_participantes SET foto_url = $1 WHERE id_torneo = $2 AND rut = $3', [fotoUrl, req.params.id, req.participante.rut]);
+    res.json({ foto_url: fotoUrl });
+  } catch (err) {
+    console.error('[POST /api/torneos/:id/mi-foto]', err);
+    res.status(500).json({ error: err.message || 'No se pudo subir la foto.' });
+  }
+});
 
 // ---------- Plantel (admin) ----------
 app.get('/api/torneos/:id/participantes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {

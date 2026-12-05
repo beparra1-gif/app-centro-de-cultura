@@ -4924,3 +4924,21 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .muro-pestanas .segment-control { flex-wrap: nowrap; width: 100%; }
 .muro-pestanas .segment-btn { flex: 1; justify-content: center; }
 .muro-pestanas .segment-btn { white-space: nowrap; }
+
+/* Pase del torneo (sesión club + RUT): foto, datos y QR de asistencia. */
+.pt-pase { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 16px 20px; border-radius: 24px; text-align: center; color: var(--eq-texto, #fff); background: linear-gradient(150deg, var(--eq1, #0d2244) 0%, var(--eq1, #0d2244) 55%, var(--eq2, #1d4ed8) 100%); box-shadow: 0 18px 40px rgba(9, 20, 38, 0.28); }
+.pt-pase-top { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; opacity: 0.9; }
+.pt-pase-tipo { padding: 5px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); }
+.pt-pase-foto { position: relative; width: 150px; height: 180px; margin: 10px 0 6px; border-radius: 18px; background: rgba(255, 255, 255, 0.16); border: 2px solid rgba(255, 255, 255, 0.35); display: flex; align-items: center; justify-content: center; }
+.pt-pase-foto img { width: 100%; height: 100%; object-fit: cover; border-radius: 16px; }
+.pt-pase-foto > span { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; text-transform: uppercase; opacity: 0.85; }
+.pt-pase-camara { position: absolute; right: -8px; bottom: -8px; width: 40px; height: 40px; border-radius: 999px; border: 2px solid #fff; background: var(--azul-electrico, #2563eb); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3); }
+.pt-pase h2 { margin: 6px 0 0; font-size: 24px; font-weight: 900; line-height: 1.15; text-transform: uppercase; }
+.pt-pase-rut { margin: 0; font-size: 14px; font-weight: 700; opacity: 0.9; }
+.pt-pase-club { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.14); text-align: left; }
+.pt-pase-club strong { display: block; font-size: 15px; font-weight: 900; }
+.pt-pase-club span { display: block; font-size: 12px; font-weight: 700; opacity: 0.85; }
+.pt-pase-estado { margin: 6px 0 0; font-size: 13px; font-weight: 700; }
+.pt-pase-subir { margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; }
+.pt-pase-qr { width: 100%; margin-top: 16px; padding: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 16px; }
+.pt-qr-foto { width: 72px; height: 72px; margin: 10px auto 0; display: block; border-radius: 16px; object-fit: cover; }

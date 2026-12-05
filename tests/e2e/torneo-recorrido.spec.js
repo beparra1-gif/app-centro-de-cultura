@@ -195,6 +195,35 @@ test('la jugadora entra con club + RUT, ve su partido, pronostica y ve su plante
   await expect(muro.getByRole('button', { name: /Agregar a la planilla/ })).toHaveCount(0);
 });
 
+test('Pase/Fixture: sin coleccionable, la jugadora sube su foto y abre su QR con RUT, nombre y club', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await entrarAlTorneo(page, JUGADORA.rut);
+  await page.getByRole('button', { name: 'Pase/Fixture' }).click();
+  const pase = page.getByRole('region', { name: 'Pase del torneo' });
+  await expect(pase).toContainText(JUGADORA.nombre);
+  await expect(pase).toContainText('E2E Leonas');
+  await expect(page.getByText(/coleccionable/i)).toHaveCount(0);
+
+  // PNG de 2x2 px: basta para recorrer achicar + subir.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==', 'base64');
+  await page.getByTestId('pase-foto-input').setInputFiles({ name: 'yo.png', mimeType: 'image/png', buffer: png });
+  await expect(page.getByText('Foto actualizada.')).toBeVisible();
+  await expect(pase.getByRole('img', { name: `Foto de ${JUGADORA.nombre}` })).toBeVisible();
+  const { rows } = await pool.query('SELECT foto_url FROM torneo_participantes WHERE id_torneo = $1 AND rut = $2', [idTorneo, limpio(JUGADORA.rut)]);
+  expect(rows[0].foto_url).toMatch(/^\/api\/logo-assets\/file\/foto-torneo-/);
+
+  await page.screenshot({ path: 'test-results/pase-torneo.png' });
+  await page.getByRole('button', { name: 'QR asistencia' }).click();
+  const qr = page.getByRole('dialog', { name: 'QR de asistencia' });
+  await expect(qr).toContainText(JUGADORA.nombre);
+  await expect(qr).toContainText('E2E Leonas');
+  await expect(qr).toContainText(/RUT 99\.700\.031-/);
+  await expect(qr.locator('.attendance-qr-wrap svg')).toBeVisible();
+  await page.screenshot({ path: 'test-results/pase-torneo-qr.png' });
+  await qr.getByRole('button', { name: 'Cerrar' }).click();
+  await expect(qr).toHaveCount(0);
+});
+
 test('el staff vota el quinteto (solo rivales) y agrega a alguien a su planilla', async ({ page }) => {
   await entrarAlTorneo(page, STAFF.rut);
   const muro = page.locator('.tm-muro');
