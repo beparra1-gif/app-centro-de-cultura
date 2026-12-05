@@ -2229,6 +2229,7 @@ const ensureTorneoEquiposTable = async () => {
   await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS costos JSONB`);
   await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS jornada VARCHAR(60)`);
   await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS quinteto_publicado BOOLEAN NOT NULL DEFAULT false`);
+  await pool.query(`ALTER TABLE torneos ADD COLUMN IF NOT EXISTS equipos_esperados JSONB`);
   // Plantel por equipo: con su RUT entran al torneo; rut normalizado sin puntos ni guion.
   await pool.query(`
     CREATE TABLE IF NOT EXISTS torneo_participantes (
@@ -10695,8 +10696,12 @@ app.post('/api/partidos-live', authenticate, requireAnyModule('scoreboard_live',
     logo_local_url, logo_visitante_url, torneo_nombre, torneo_logo_url, id_torneo,
     id_equipo_local, id_equipo_visitante,
     pts_local, pts_visitante, publicado, hora_partido, afiche_url, audiencia,
-    jornada, link_transmision_vivo,
+    jornada, link_transmision_vivo, cuartos,
   } = req.body;
+  // Mismo formato que el PUT: [{ l, v }] hasta 8 (4 cuartos + alargues).
+  const cuartosNuevos = Array.isArray(cuartos) && cuartos.length
+    ? JSON.stringify(cuartos.slice(0, 8).map((q) => ({ l: Math.max(0, Math.round(Number(q?.l)) || 0), v: Math.max(0, Math.round(Number(q?.v)) || 0) })))
+    : null;
   try {
     // Use new rama/categoria if provided, otherwise use old categoria_rama for backward compatibility
     const ramafinal = rama || 'Mixta';
@@ -10708,9 +10713,9 @@ app.post('/api/partidos-live', authenticate, requireAnyModule('scoreboard_live',
        (fecha_hora, cancha_sede, categoria_rama, rama, categoria, equipo_local, equipo_visitante, rut_planillero,
         estado_juego, logo_local_url, logo_visitante_url, torneo_nombre, torneo_logo_url, id_torneo,
         id_equipo_local, id_equipo_visitante,
-        pts_local, pts_visitante, publicado, hora_partido, afiche_url, audiencia, jornada, link_transmision_vivo)
+        pts_local, pts_visitante, publicado, hora_partido, afiche_url, audiencia, jornada, link_transmision_vivo, cuartos)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9,'pendiente'), $10, $11, $12, $13, $14, $15, $16,
-        COALESCE($17, 0), COALESCE($18, 0), COALESCE($19, true), $20, $21, $22, $23, $24)
+        COALESCE($17, 0), COALESCE($18, 0), COALESCE($19, true), $20, $21, $22, $23, $24, $25::jsonb)
        RETURNING *`,
       [
         fecha_hora, cancha_sede, categoria_rama_final, ramafinal, categoriafinal,
@@ -10721,7 +10726,7 @@ app.post('/api/partidos-live', authenticate, requireAnyModule('scoreboard_live',
         id_equipo_local || null, id_equipo_visitante || null,
         pts_local ?? 0, pts_visitante ?? 0, publicado,
         hora_partido || null, afiche_url || null, audiencia ? JSON.stringify(audiencia) : null,
-        jornada || null, link_transmision_vivo || null,
+        jornada || null, link_transmision_vivo || null, cuartosNuevos,
       ]
     );
     res.json(result.rows[0]);
@@ -11767,6 +11772,18 @@ app.post('/api/staff', authenticate, requireModule('admin_dashboard'), async (re
 // /api/resultados/partido/:id): cualquiera puede ver qué torneos existen y su
 // tabla de posiciones, incluso sin sesión, para mostrarlo en la fachada
 // pública. Crear/editar torneos sigue exigiendo admin o staff con Mesa.
+// Equipos esperados por categoría del torneo: { "SUB-13": 4, ... } (enteros 0-64).
+const limpiarEquiposEsperados = (valor) => {
+  if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return null;
+  const limpio = {};
+  Object.entries(valor).slice(0, 40).forEach(([cat, n]) => {
+    const clave = String(cat || '').trim().slice(0, 60);
+    const num = Math.round(Number(n));
+    if (clave && Number.isFinite(num) && num > 0) limpio[clave] = Math.min(num, 64);
+  });
+  return limpio;
+};
+
 app.get('/api/torneos', async (req, res) => {
   try {
     const result = await pool.query(`SELECT * FROM torneos ORDER BY fecha_inicio DESC`);
@@ -11778,7 +11795,7 @@ app.get('/api/torneos', async (req, res) => {
 });
 
 app.post('/api/torneos', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
-  const { nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipo, tipo_formato, publicar_resultado_en_muro, logo_url, categorias, mostrar_en_portada } = req.body;
+  const { nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipo, tipo_formato, publicar_resultado_en_muro, logo_url, categorias, mostrar_en_portada, equipos_esperados } = req.body;
   const tipoFinal = tipo === 'externo' ? 'externo' : 'interno';
   const tipoFormatoFinal = tipo_formato === 'eliminacion_directa' ? 'eliminacion_directa' : 'liga';
   if (tipoFinal === 'externo' && !String(organizador || '').trim()) {
@@ -11786,10 +11803,10 @@ app.post('/api/torneos', authenticate, requireAnyModule('scoreboard_live', 'admi
   }
   try {
     const result = await pool.query(
-      `INSERT INTO torneos (nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, estado, tipo, tipo_formato, publicar_resultado_en_muro, logo_url, categorias, mostrar_en_portada)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'activo', $10, $11, $12, $13, $14, $15)
+      `INSERT INTO torneos (nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, estado, tipo, tipo_formato, publicar_resultado_en_muro, logo_url, categorias, mostrar_en_portada, equipos_esperados)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'activo', $10, $11, $12, $13, $14, $15, $16::jsonb)
        RETURNING *`,
-      [nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipoFinal, tipoFormatoFinal, publicar_resultado_en_muro !== false, logo_url || null, categorias || null, mostrar_en_portada === true]
+      [nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, cantidad_equipos, formato, tipoFinal, tipoFormatoFinal, publicar_resultado_en_muro !== false, logo_url || null, categorias || null, mostrar_en_portada === true, JSON.stringify(limpiarEquiposEsperados(equipos_esperados) || {})]
     );
     res.json(result.rows[0]);
   } catch (err) {
@@ -11808,7 +11825,7 @@ app.put('/api/torneos/:id', authenticate, requireAnyModule('scoreboard_live', 'a
   const {
     estado, ganador, subcampeon, premios, publicar_resultado_en_muro,
     nombre_torneo, rama, categoria, fecha_inicio, fecha_fin, ubicacion, organizador, tipo, tipo_formato, cantidad_equipos,
-    logo_url, categorias, mostrar_en_portada, costos, quinteto_publicado,
+    logo_url, categorias, mostrar_en_portada, costos, quinteto_publicado, equipos_esperados,
   } = req.body;
   try {
     const actual = (await pool.query('SELECT * FROM torneos WHERE id_torneo = $1', [req.params.id])).rows[0];
@@ -11856,6 +11873,7 @@ app.put('/api/torneos/:id', authenticate, requireAnyModule('scoreboard_live', 'a
         mostrar_en_portada = COALESCE($19, mostrar_en_portada),
         costos = COALESCE($20::jsonb, costos),
         quinteto_publicado = COALESCE($21, quinteto_publicado),
+        equipos_esperados = COALESCE($22::jsonb, equipos_esperados),
         updated_at = NOW()
        WHERE id_torneo = $16
        RETURNING *`,
@@ -11867,6 +11885,7 @@ app.put('/api/torneos/:id', authenticate, requireAnyModule('scoreboard_live', 'a
         logo_url ?? null, categorias ?? null, typeof mostrar_en_portada === 'boolean' ? mostrar_en_portada : null,
         costos ? JSON.stringify(costos) : null,
         typeof quinteto_publicado === 'boolean' ? quinteto_publicado : null,
+        equipos_esperados !== undefined ? JSON.stringify(limpiarEquiposEsperados(equipos_esperados) || {}) : null,
       ]
     );
     if (estado === 'finalizado' && ganador) {
@@ -12066,17 +12085,20 @@ app.get('/api/torneos/:id/equipos', authenticateOpcional, async (req, res) => {
 // POST: agregar/actualizar un equipo de un torneo. ON CONFLICT lo hace
 // idempotente ante un doble submit del formulario.
 app.post('/api/torneos/:id/equipos', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
-  const { nombre_equipo, logo_url, id_club, categoria, es_del_club } = req.body;
+  const { nombre_equipo, logo_url, id_club, categoria, es_del_club, color_primario, color_secundario } = req.body;
+  const color = (c) => (/^#[0-9a-f]{6}$/i.test(String(c || '')) ? String(c).toLowerCase() : null);
   if (!String(nombre_equipo || '').trim()) {
     return res.status(400).json({ error: 'Falta el nombre del equipo.' });
   }
   try {
     const result = await pool.query(
-      `INSERT INTO torneo_equipos (id_torneo, nombre_equipo, logo_url, id_club, categoria, es_del_club)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       ON CONFLICT (id_torneo, nombre_equipo, categoria) DO UPDATE SET logo_url = EXCLUDED.logo_url, id_club = EXCLUDED.id_club, es_del_club = EXCLUDED.es_del_club
+      `INSERT INTO torneo_equipos (id_torneo, nombre_equipo, logo_url, id_club, categoria, es_del_club, color_primario, color_secundario)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ON CONFLICT (id_torneo, nombre_equipo, categoria) DO UPDATE SET logo_url = EXCLUDED.logo_url, id_club = EXCLUDED.id_club, es_del_club = EXCLUDED.es_del_club,
+         color_primario = COALESCE(torneo_equipos.color_primario, EXCLUDED.color_primario),
+         color_secundario = COALESCE(torneo_equipos.color_secundario, EXCLUDED.color_secundario)
        RETURNING *`,
-      [req.params.id, nombre_equipo.trim(), logo_url || null, id_club || null, String(categoria || '').trim(), es_del_club === true]
+      [req.params.id, nombre_equipo.trim(), logo_url || null, id_club || null, String(categoria || '').trim(), es_del_club === true, color(color_primario), color(color_secundario)]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
@@ -13284,7 +13306,7 @@ app.post('/api/kiosco-egresos', authenticate, requireModule('kiosco'), async (re
 // 30. ENDPOINTS: CLUBES (FASE 3)
 // ==========================================
 
-app.get('/api/clubes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard'), async (req, res) => {
+app.get('/api/clubes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
   try {
     const result = await pool.query(`SELECT * FROM clubes WHERE activo = true ORDER BY nombre_club ASC`);
     res.json(result.rows);
@@ -13294,7 +13316,7 @@ app.get('/api/clubes', authenticate, requireAnyModule('scoreboard_live', 'admin_
   }
 });
 
-app.post('/api/clubes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard'), async (req, res) => {
+app.post('/api/clubes', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
   const { nombre_club, ciudad, rama, contacto_principal, telefono_contacto, email_club, logo_url, color_hex } = req.body;
   if (!String(nombre_club || '').trim()) {
     return res.status(400).json({ error: 'Falta el nombre del club.' });
@@ -13313,7 +13335,7 @@ app.post('/api/clubes', authenticate, requireAnyModule('scoreboard_live', 'admin
   }
 });
 
-app.put('/api/clubes/:id_club', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard'), async (req, res) => {
+app.put('/api/clubes/:id_club', authenticate, requireAnyModule('scoreboard_live', 'admin_dashboard', 'torneos'), async (req, res) => {
   const { nombre_club, ciudad, rama, contacto_principal, telefono_contacto, email_club, logo_url, color_hex } = req.body;
   try {
     const result = await pool.query(

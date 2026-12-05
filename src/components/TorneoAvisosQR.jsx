@@ -1,12 +1,34 @@
 import { useEffect, useRef, useState } from 'react';
-import { Megaphone, Printer, Trash2 } from 'lucide-react';
+import { FileDown, Megaphone, Trash2 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import { absolutizarLogoUrl } from '../utils/logoResolver';
 
-const escaparHtml = (t) => String(t || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Como imagen suelta, un SVG sin xmlns no carga (en la página sí se ve).
+const svgConXmlns = (svg) => {
+  const copia = svg.cloneNode(true);
+  copia.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  return copia.outerHTML;
+};
+
+// Carga una imagen (logo o SVG del QR) y la pasa a PNG para jsPDF.
+const imagenComoPng = (src, lado) => new Promise((resolve, reject) => {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const ancho = lado || img.naturalWidth || 300;
+    const alto = lado || img.naturalHeight || 300;
+    const canvas = Object.assign(document.createElement('canvas'), { width: ancho, height: alto });
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, ancho, alto);
+    resolve({ dataUrl: canvas.toDataURL('image/png'), ancho, alto });
+  };
+  img.onerror = () => reject(new Error('No se pudo cargar la imagen.'));
+  img.src = src;
+});
 
 // Avisos del torneo (salen arriba del muro) y QR imprimible que abre directo
 // el acceso con club + RUT.
@@ -17,6 +39,7 @@ export default function TorneoAvisosQR({ torneo }) {
   const [importante, setImportante] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const qrRef = useRef(null);
+  const [generando, setGenerando] = useState(false);
   const enlace = `${window.location.origin}/?torneo=${idTorneo}`;
 
   const cargar = () => api.torneosAPI.muro(idTorneo).then((d) => setAvisos(d.avisos || [])).catch(() => {});
@@ -50,22 +73,46 @@ export default function TorneoAvisosQR({ torneo }) {
     }
   };
 
-  const imprimirQR = () => {
-    const svg = qrRef.current?.querySelector('svg')?.outerHTML || '';
-    const ventana = window.open('', '_blank');
-    if (!ventana) { showToast({ message: 'Permite las ventanas emergentes para imprimir.', type: 'error' }); return; }
-    const logo = torneo.logo_url ? `<img src="${escaparHtml(absolutizarLogoUrl(torneo.logo_url))}" alt="" style="height:120px;object-fit:contain" />` : '';
-    ventana.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>QR ${escaparHtml(torneo.nombre_torneo)}</title>
-      <style>body{font-family:Arial,sans-serif;text-align:center;margin:0;padding:40px 24px;color:#0b1a33}
-      h1{font-size:40px;margin:16px 0 4px}h2{font-size:26px;margin:0 0 28px;font-weight:600}
-      .qr svg{width:420px;height:420px}.pasos{font-size:22px;line-height:1.6;margin:28px auto 0;max-width:620px;text-align:left}
-      .url{font-size:16px;color:#555;margin-top:18px;word-break:break-all}</style></head><body>
-      ${logo}<h1>${escaparHtml(torneo.nombre_torneo)}</h1><h2>Fixture, resultados, votaciones y fotos</h2>
-      <div class="qr">${svg}</div>
-      <ol class="pasos"><li>Escanea el código con la cámara del celular.</li><li>Elige tu club.</li><li>Entra con tu RUT.</li></ol>
-      <p class="url">${escaparHtml(enlace)}</p>
-      <script>window.onload=function(){setTimeout(function(){window.print()},300)}</script></body></html>`);
-    ventana.document.close();
+  // PDF armado dentro de la app (sin abrir otra ventana: en el iPhone esa
+  // ventana no tenía cómo volver). Se comparte (Guardar en Archivos, Imprimir,
+  // WhatsApp) o se descarga.
+  const descargarQR = async () => {
+    setGenerando(true);
+    try {
+      const { jsPDF } = await import('jspdf');
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      const ancho = doc.internal.pageSize.getWidth();
+      let y = 60;
+      const logo = torneo.logo_url ? await imagenComoPng(absolutizarLogoUrl(torneo.logo_url)).catch(() => null) : null;
+      if (logo) {
+        const alto = 100;
+        const w = Math.min(300, alto * (logo.ancho / logo.alto));
+        doc.addImage(logo.dataUrl, 'PNG', (ancho - w) / 2, y, w, alto);
+        y += alto + 30;
+      }
+      doc.setTextColor(11, 26, 51);
+      doc.setFont('helvetica', 'bold').setFontSize(30);
+      doc.splitTextToSize(torneo.nombre_torneo || 'Torneo', ancho - 80).forEach((l) => { doc.text(l, ancho / 2, y, { align: 'center' }); y += 34; });
+      doc.setFontSize(18).text('Fixture, resultados, votaciones y fotos', ancho / 2, y, { align: 'center' });
+      y += 24;
+      const qr = await imagenComoPng(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgConXmlns(qrRef.current?.querySelector('svg')))}`, 1000);
+      doc.addImage(qr.dataUrl, 'PNG', (ancho - 300) / 2, y, 300, 300);
+      y += 340;
+      doc.setFont('helvetica', 'normal').setFontSize(16);
+      ['1. Escanea el código con la cámara del celular.', '2. Elige tu club.', '3. Entra con tu RUT.'].forEach((l) => { doc.text(l, 110, y); y += 26; });
+      doc.setFontSize(11).setTextColor(85, 85, 85).text(enlace, ancho / 2, y + 14, { align: 'center' });
+
+      const nombre = `QR ${torneo.nombre_torneo || 'torneo'}.pdf`.replace(/[\\/:*?"<>|]/g, '');
+      const archivo = new File([doc.output('blob')], nombre, { type: 'application/pdf' });
+      if (navigator.canShare?.({ files: [archivo] })) {
+        try { await navigator.share({ files: [archivo], title: nombre }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+      }
+      doc.save(nombre);
+    } catch (err) {
+      showToast({ message: err.message || 'No se pudo generar el PDF del QR.', type: 'error' });
+    } finally {
+      setGenerando(false);
+    }
   };
 
   return (
@@ -96,7 +143,7 @@ export default function TorneoAvisosQR({ torneo }) {
       <div ref={qrRef} style={{ display: 'flex', justifyContent: 'center', background: '#fff', padding: '12px', borderRadius: 'var(--radius-md)', width: 'fit-content' }}>
         <QRCodeSVG value={enlace} size={180} level="M" includeMargin />
       </div>
-      <button type="button" className="btn-secondary mt-10" style={{ width: 'auto' }} onClick={imprimirQR}><Printer size={16} /> Imprimir afiche con QR</button>
+      <button type="button" className="btn-secondary mt-10" style={{ width: 'auto' }} onClick={descargarQR} disabled={generando}><FileDown size={16} /> {generando ? 'Generando PDF…' : 'Descargar afiche PDF con QR'}</button>
     </div>
   );
 }

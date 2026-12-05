@@ -3,6 +3,38 @@ import { useState } from 'react';
 import LogoAvatar from './LogoAvatar';
 import ProximoPartidoCard from './ProximoPartidoCard';
 
+const etiquetaCuarto = (i) => (i < 4 ? `Q${i + 1}` : `T${i - 3}`);
+
+// Puntos por cuarto ({ mio, rival }); se pinta la celda de quien ganó cada cuarto.
+function CuartosResultado({ partido, colorRama }) {
+  const cuartos = Array.isArray(partido.cuartos) ? partido.cuartos : [];
+  if (!cuartos.length) return null;
+  const ganados = cuartos.filter((q) => q.mio > q.rival).length;
+  const perdidos = cuartos.filter((q) => q.rival > q.mio).length;
+  const fila = (nombre, lado, clase) => (
+    <tr>
+      <th scope="row">{nombre}</th>
+      {cuartos.map((q, i) => {
+        const otro = lado === 'mio' ? 'rival' : 'mio';
+        return <td key={i} className={q[lado] > q[otro] ? clase : ''}>{q[lado]}</td>;
+      })}
+    </tr>
+  );
+  return (
+    <div className="rc-cuartos" style={{ '--rc-rama': colorRama }}>
+      <p className="rc-cuartos-titulo">Resultado por cuarto</p>
+      <table>
+        <thead><tr><th aria-label="Equipo" />{cuartos.map((_, i) => <th key={i} scope="col">{etiquetaCuarto(i)}</th>)}</tr></thead>
+        <tbody>
+          {fila(partido.equipoLocalNombre || 'Centro de Cultura Física', 'mio', 'rc-gana')}
+          {fila(partido.nombreRival, 'rival', 'rc-gana-rival')}
+        </tbody>
+      </table>
+      <p className="rc-cuartos-nota">Ganamos {ganados} {ganados === 1 ? 'cuarto' : 'cuartos'} · {partido.nombreRival} {perdidos}</p>
+    </div>
+  );
+}
+
 export default function ResultadosCards({ partidos, puedeEditar = false, onEditar, onBorrar, diseño = 'clasico' }) {
   const frasesVictoria = ['Tremendo triunfo', 'La casa se respeta', 'Que partidazo jugamos'];
   const frasesDerrota = ['A levantar cabeza para el próximo', 'Aprender de los errores y seguir', 'No bajamos los brazos'];
@@ -205,6 +237,8 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
               {frase}
             </div>
           </div>
+
+          <CuartosResultado partido={partido} colorRama={colorBadge(partido)} />
 
           {puedeEditar && partido.audienciaTexto && <div className="rc-audiencia">{partido.audienciaTexto}</div>}
           {/* Info - Ubicación y Fecha */}

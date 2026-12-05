@@ -2,6 +2,8 @@
 // Resultados. partidos_live.audiencia:
 //   null / { tipo: 'todos' }          → todo el club y la portada pública
 //   { tipo: 'categoria' }             → deportistas de la rama/categoría del partido (y sus familias)
+//   { tipo: 'rama' }                  → toda la rama del partido, cualquier categoría
+//   { tipo: 'categorias', categorias: ['SUB-13', ...] } → esas categorías dentro de la rama del partido
 //   { tipo: 'personas', ruts: [...] } → solo esos deportistas (y sus familias)
 // Misma regla en src/utils/audienciaPartido.js (frontend, para contar destinatarios).
 
@@ -31,6 +33,11 @@ const partidoVisiblePara = (partido = {}, pupilos = null) => {
   if (tipo === 'personas') {
     const ruts = new Set((partido.audiencia?.ruts || []).map(normRut));
     return pupilos.some((p) => ruts.has(normRut(p.rut_jugador)));
+  }
+  if (tipo === 'rama') return pupilos.some((p) => deportistaEnCategoria(p, { rama: partido.rama }));
+  if (tipo === 'categorias') {
+    const cats = Array.isArray(partido.audiencia?.categorias) ? partido.audiencia.categorias : [];
+    return pupilos.some((p) => cats.some((categoria) => deportistaEnCategoria(p, { rama: partido.rama, categoria })));
   }
   return pupilos.some((p) => deportistaEnCategoria(p, partido));
 };

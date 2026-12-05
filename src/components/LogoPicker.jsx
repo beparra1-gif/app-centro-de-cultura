@@ -3,6 +3,7 @@ import * as api from '../api/client';
 import LogoAvatar from './LogoAvatar';
 import { absolutizarLogoUrl, normalizarSlugLogo, esNuestroClub } from '../utils/logoResolver';
 import { showToast } from '../utils/toast';
+import { armarOpcionesClubes } from '../utils/directorioClubes';
 
 /**
  * LogoPicker — selects a logo URL by entity name, without manual URL input.
@@ -61,48 +62,10 @@ function LogoPicker({
     return () => { activo = false; };
   }, []);
 
-  const opciones = useMemo(() => {
-    const byNombre = new Map();
-
-    // Static extras (highest priority)
-    for (const item of extraOptions) {
-      const nombreExtra = String(item.nombre || '').trim();
-      const key = normalizarSlugLogo(nombreExtra);
-      if (key) byNombre.set(key, { nombre: nombreExtra, logoUrl: absolutizarLogoUrl(item.logoUrl || '') });
-    }
-
-    // Clubs from DB — nombre_club puede venir null en un club creado al
-    // vuelo con datos incompletos; sin el String(...) acá, normalizarSlugLogo
-    // (que solo usa su default en undefined, no en null) devolvía la clave
-    // "null" en vez de vacía, colando un nombre no-string que reventaba el
-    // .sort()/.localeCompare() de más abajo.
-    for (const c of clubes) {
-      const nombreClub = String(c.nombre_club || '').trim();
-      const key = normalizarSlugLogo(nombreClub);
-      if (key && !byNombre.has(key)) {
-        byNombre.set(key, { nombre: nombreClub, logoUrl: absolutizarLogoUrl(c.logo_url || ''), idClub: c.id_club, colorHex: c.color_hex || '' });
-      }
-    }
-
-    // Files from /public/logos mapped to names
-    for (const logo of logosDisponibles) {
-      const nombreRaw = String(logo.nombre || '').replace(/-/g, ' ').trim();
-      const nombreSinPrefijo = nombreRaw.replace(/^(club|torneo|campeonato|competencia)\s+/i, '').trim();
-      const variantes = [nombreRaw, nombreSinPrefijo].filter(Boolean);
-
-      for (const variante of variantes) {
-        const key = normalizarSlugLogo(variante);
-        if (!key) continue;
-
-        const existente = byNombre.get(key);
-        if (!existente || !existente.logoUrl) {
-          byNombre.set(key, { nombre: variante, logoUrl: absolutizarLogoUrl(logo.url) });
-        }
-      }
-    }
-
-    return [...byNombre.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  }, [logosDisponibles, clubes, extraOptions]);
+  const opciones = useMemo(
+    () => armarOpcionesClubes({ clubes, logos: logosDisponibles, extra: extraOptions }),
+    [logosDisponibles, clubes, extraOptions],
+  );
 
   const sugerencias = useMemo(() => {
     const q = normalizarSlugLogo(nombre);

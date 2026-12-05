@@ -1,20 +1,18 @@
 import { useRef, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
-import LogoPicker from './LogoPicker';
+import { Palette, Plus, Trash2 } from 'lucide-react';
 import LogoAvatar from './LogoAvatar';
+import ClubesTorneoModal from './ClubesTorneoModal';
+import { sugerirColoresDeLogo } from '../utils/coloresLogo';
+import { absolutizarLogoUrl } from '../utils/logoResolver';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import * as api from '../api/client';
 
-// Reutiliza LogoPicker tal cual (mismo componente que ya usan Citaciones y
-// Resultados para elegir rival) — si el nombre ya existe en el directorio de
-// clubes, autocompleta el logo; si es nuevo, LogoPicker ya trae su propio
-// botón "+ Guardar en el directorio de clubes".
-function TorneoEquiposManager({ idTorneo, equipos = [], categorias = [], onEquiposChanged }) {
-  const [nombreNuevo, setNombreNuevo] = useState('');
-  const [categoriaNueva, setCategoriaNueva] = useState(categorias[0] || '');
-  const [logoNuevo, setLogoNuevo] = useState('');
-  const [guardando, setGuardando] = useState(false);
+// Equipos del torneo: "Agregar equipos" abre la ventana con todos los
+// clubes (o uno nuevo con su logo) y las categorías en que participa. Arriba,
+// cuántos equipos hay por categoría contra los esperados.
+function TorneoEquiposManager({ idTorneo, equipos = [], categorias = [], esperados = {}, onEquiposChanged }) {
+  const [ventanaAbierta, setVentanaAbierta] = useState(false);
   const temporizadores = useRef({});
 
   // El selector de color dispara cambios mientras se arrastra: se guarda al soltar (pausa corta).
@@ -30,23 +28,15 @@ function TorneoEquiposManager({ idTorneo, equipos = [], categorias = [], onEquip
     }, 700);
   };
 
-  const agregarEquipo = async (nombreOverride, logoOverride) => {
-    const nombre = (nombreOverride ?? nombreNuevo).trim();
-    if (!nombre) {
-      showToast({ message: 'Ponle un nombre al equipo.', type: 'error' });
-      return;
-    }
-    setGuardando(true);
+  const sugerirColores = async (equipo) => {
+    const colores = await sugerirColoresDeLogo(absolutizarLogoUrl(equipo.logo_url || ''));
+    if (!colores) { showToast({ message: 'No pude leer los colores de ese logo.', type: 'error' }); return; }
     try {
-      await api.torneosAPI.equipos.create(idTorneo, { nombre_equipo: nombre, logo_url: (logoOverride ?? logoNuevo) || null, categoria: categoriaNueva, es_del_club: Boolean(logoOverride) });
-      showToast({ message: `${nombre} agregado al torneo.`, type: 'success' });
-      setNombreNuevo('');
-      setLogoNuevo('');
+      await api.torneosAPI.equipos.update(idTorneo, equipo.id_equipo, { color_primario: colores[0], color_secundario: colores[1] || colores[0] });
+      showToast({ message: `Colores de ${equipo.nombre_equipo} tomados del logo.`, type: 'success' });
       if (onEquiposChanged) await onEquiposChanged();
     } catch (error) {
-      showToast({ message: error.message || 'No se pudo agregar el equipo.', type: 'error' });
-    } finally {
-      setGuardando(false);
+      showToast({ message: error.message || 'No se pudieron guardar los colores.', type: 'error' });
     }
   };
 
@@ -64,7 +54,19 @@ function TorneoEquiposManager({ idTorneo, equipos = [], categorias = [], onEquip
   return (
     <div>
       <h5 style={{ margin: '0 0 4px', fontSize: '13px' }}>Equipos del torneo</h5>
-      <p className="text-caption" style={{ margin: '0 0 10px' }}>Los dos cuadros de color son los colores del club (principal y secundario): se usan en su acceso, su muro y las imágenes para compartir.</p>
+      <p className="text-caption" style={{ margin: '0 0 10px' }}>Los dos cuadros de color son los colores del club (principal y secundario): se usan en su acceso, su muro y las imágenes para compartir. La paleta los toma del logo.</p>
+      {categorias.length > 0 && (
+        <div className="te-cupos" aria-label="Equipos por categoría">
+          {categorias.map((c) => {
+            const n = equipos.filter((e) => e.categoria === c).length;
+            const meta = Number(esperados[c]) || 0;
+            return <span key={c} className={meta && n >= meta ? 'completo' : ''}><strong>{c}</strong> {n}{meta ? ` de ${meta}` : ''} equipos</span>;
+          })}
+        </div>
+      )}
+      <button type="button" className="btn-electric te-agregar" onClick={() => setVentanaAbierta(true)}>
+        <Plus size={16} /> Agregar equipos
+      </button>
 
       {equipos.length === 0 && (
         <p className="text-muted italic" style={{ fontSize: '12px' }}>Todavía no hay equipos agregados.</p>
@@ -81,6 +83,9 @@ function TorneoEquiposManager({ idTorneo, equipos = [], categorias = [], onEquip
             {/* Colores del club: pintan su acceso, su muro y las imágenes para compartir (aplican a todas sus categorías). */}
             <input type="color" className="te-color" aria-label={`Color principal de ${eq.nombre_equipo}`} title="Color principal" defaultValue={eq.color_primario || '#0b2a5b'} key={`p-${eq.color_primario}`} onChange={(e) => cambiarColor(eq, 'color_primario', e.target.value)} />
             <input type="color" className="te-color" aria-label={`Color secundario de ${eq.nombre_equipo}`} title="Color secundario" defaultValue={eq.color_secundario || '#1e88e5'} key={`s-${eq.color_secundario}`} onChange={(e) => cambiarColor(eq, 'color_secundario', e.target.value)} />
+            <button type="button" onClick={() => sugerirColores(eq)} disabled={!eq.logo_url} title="Tomar colores del logo" aria-label={`Tomar colores del logo de ${eq.nombre_equipo}`} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--azul-electrico)', padding: '4px' }}>
+              <Palette size={15} />
+            </button>
             <button
               type="button"
               onClick={() => eliminarEquipo(eq)}
@@ -93,36 +98,16 @@ function TorneoEquiposManager({ idTorneo, equipos = [], categorias = [], onEquip
         ))}
       </div>
 
-      <div style={{ display: 'flex', gap: '8px', alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <div style={{ flex: '1 1 220px' }}>
-          <LogoPicker
-            label="Nuevo equipo"
-            nombre={nombreNuevo}
-            onNombre={setNombreNuevo}
-            logoUrl={logoNuevo}
-            onLogoUrl={setLogoNuevo}
-            tipo="club"
-            placeholder="Nombre del equipo..."
-          />
-        </div>
-        {categorias.length > 0 && (
-          <select className="form-input" style={{ width: 'auto', margin: 0 }} aria-label="Categoría del equipo" value={categoriaNueva} onChange={(e) => setCategoriaNueva(e.target.value)}>
-            {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        )}
-        <button className="btn-secondary" style={{ width: 'auto', padding: '10px 14px' }} onClick={() => agregarEquipo()} disabled={guardando}>
-          <Plus size={14} /> {guardando ? 'Agregando...' : 'Agregar'}
-        </button>
-      </div>
-      <button
-        type="button"
-        className="btn-secondary"
-        style={{ width: 'auto', padding: '8px 12px', marginTop: '8px', fontSize: '11px' }}
-        onClick={() => agregarEquipo('Centro de Cultura Física', '/logos/club-logo.png')}
-        disabled={guardando}
-      >
-        + Es nuestro equipo (Centro de Cultura Física)
-      </button>
+      {ventanaAbierta && (
+        <ClubesTorneoModal
+          idTorneo={idTorneo}
+          categorias={categorias}
+          esperados={esperados}
+          equipos={equipos}
+          onCerrar={() => setVentanaAbierta(false)}
+          onAgregado={onEquiposChanged}
+        />
+      )}
     </div>
   );
 }

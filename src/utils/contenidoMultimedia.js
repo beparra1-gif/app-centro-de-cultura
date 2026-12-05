@@ -3,6 +3,8 @@
 // duplicar la misma detección de YouTube/Vimeo/imagen en cada lado.
 
 export const esUrlYoutube = (url = '') => /youtube\.com\/watch\?v=|youtu\.be\//.test(url);
+// Enlace de transmisión: cualquier página de YouTube (watch, live, youtu.be, m.youtube).
+export const esEnlaceYoutube = (url = '') => /^(https?:\/\/)?((www|m)\.)?(youtube\.com|youtu\.be)\/\S+$/i.test(String(url || '').trim());
 export const esUrlVimeo = (url = '') => /vimeo\.com\//.test(url);
 // Video subido como archivo (no un link externo) — guardado en la tabla
 // academia_videos y servido con soporte de Range para el <video> nativo,

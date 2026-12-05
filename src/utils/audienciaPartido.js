@@ -21,6 +21,11 @@ export const destinatariosPartido = (partido = {}, jugadores = []) => {
     const ruts = new Set((partido.audiencia.ruts || []).map(normRut));
     return jugadores.filter((j) => ruts.has(normRut(j.rut_jugador)));
   }
+  if (tipo === 'rama') return jugadores.filter((j) => deportistaEnCategoria(j, { rama: partido.rama }));
+  if (tipo === 'categorias') {
+    const cats = partido.audiencia.categorias || [];
+    return jugadores.filter((j) => cats.some((categoria) => deportistaEnCategoria(j, { rama: partido.rama, categoria })));
+  }
   return jugadores.filter((j) => deportistaEnCategoria(j, partido));
 };
 
@@ -31,5 +36,7 @@ export const describirAudiencia = (partido = {}, jugadores = []) => {
   const n = destinatariosPartido(partido, jugadores).length;
   const quienes = `${n} deportista${n === 1 ? '' : 's'} y sus familias`;
   if (tipo === 'personas') return `Para: deportistas elegidos (${quienes})`;
+  if (tipo === 'rama') return `Para: toda la rama ${partido.rama || ''} (${quienes})`.replace('  ', ' ');
+  if (tipo === 'categorias') return `Para: ${partido.rama || ''} ${(partido.audiencia.categorias || []).join(', ') || 'sin categorías elegidas'} (${quienes})`.trim();
   return `Para: ${[partido.rama, partido.categoria].filter(Boolean).join(' ')} (${quienes})`;
 };

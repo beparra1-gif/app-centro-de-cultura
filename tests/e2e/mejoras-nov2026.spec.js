@@ -60,13 +60,10 @@ test('sin sesión no se puede leer la lista de errores', async ({ request }) => 
   expect(r.status()).toBe(401);
 });
 
-test('cumpleaños del mes en el Panel, con el de hoy destacado', async ({ page }) => {
+test('los cumpleaños no salen en el Panel (solo en el Muro)', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
-  const seccion = page.getByRole('region', { name: 'Cumpleaños del mes' });
-  // Deportistas y cuentas llegan después del primer pintado (en dev puede tardar).
-  await expect(seccion.locator('.cm-cumple.hoy', { hasText: 'MellizoA' })).toBeVisible({ timeout: 30000 });
-  await seccion.locator('.cm-cumple', { hasText: 'MellizoA' }).click();
-  await expect(page.getByRole('dialog').getByRole('heading', { name: /MellizoA/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Usuarios y Cuentas' }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Cumpleaños del mes' })).toHaveCount(0);
 });
 
 test('agrupar hermanos a mano: nada se agrupa solo, el admin marca y agrupa', async ({ page }) => {

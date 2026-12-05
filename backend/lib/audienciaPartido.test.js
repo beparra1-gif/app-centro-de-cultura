@@ -24,4 +24,16 @@ describe('partidoVisiblePara', () => {
     expect(partidoVisiblePara(p, [sub13F])).toBe(true);
     expect(partidoVisiblePara(p, [sub17M])).toBe(false);
   });
+  it('rama: toda la rama del partido, cualquier categoría', () => {
+    const p = { rama: 'Masculina', categoria: 'SUB-13', audiencia: { tipo: 'rama' } };
+    expect(partidoVisiblePara(p, [sub17M])).toBe(true);
+    expect(partidoVisiblePara(p, [sub13F])).toBe(false);
+  });
+  it('categorias: una o más categorías dentro de la rama', () => {
+    const p = { rama: 'Masculina', categoria: 'SUB-13', audiencia: { tipo: 'categorias', categorias: ['SUB-15', 'SUB-18'] } };
+    expect(partidoVisiblePara(p, [sub17M])).toBe(true);
+    expect(partidoVisiblePara({ ...p, audiencia: { tipo: 'categorias', categorias: ['SUB-13'] } }, [sub17M])).toBe(false);
+    expect(partidoVisiblePara({ ...p, rama: 'Femenina', audiencia: { tipo: 'categorias', categorias: ['SUB-13'] } }, [sub13F])).toBe(true);
+    expect(partidoVisiblePara({ ...p, audiencia: { tipo: 'categorias', categorias: [] } }, [sub17M])).toBe(false);
+  });
 });

@@ -78,13 +78,15 @@ export default function TorneoParticipantesManager({ torneo, onCambio }) {
     <div>
       <h4 style={{ marginTop: 0 }}>Deportistas y staff</h4>
       <p className="text-caption">Quien esté en la planilla entra al torneo eligiendo su club y escribiendo su RUT. El staff puede además editar la planilla de su equipo y votar el quinteto ideal.</p>
-      <a className="btn-secondary" href="/plantillas/plantilla-participantes-torneo.xlsx" download style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', textDecoration: 'none' }}>
-        <Download size={16} /> Descargar plantilla Excel
-      </a>
-      <label className="btn-secondary mt-10" style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', marginLeft: '8px', cursor: 'pointer' }}>
-        <FileSpreadsheet size={16} /> Subir planilla
-        <input type="file" accept=".xlsx" hidden onChange={(e) => { leerArchivo(e.target.files?.[0]); e.target.value = ''; }} />
-      </label>
+      <div className="tpm-acciones">
+        <a className="btn-secondary" href="/plantillas/plantilla-participantes-torneo.xlsx" download style={{ textDecoration: 'none' }}>
+          <Download size={16} /> Descargar plantilla Excel
+        </a>
+        <label className="btn-secondary" style={{ cursor: 'pointer' }}>
+          <FileSpreadsheet size={16} /> Subir planilla
+          <input type="file" accept=".xlsx" hidden onChange={(e) => { leerArchivo(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+      </div>
 
       {importacion && (
         <div className="card mt-10" style={{ borderRadius: 'var(--radius-md)' }}>
@@ -104,7 +106,7 @@ export default function TorneoParticipantesManager({ torneo, onCambio }) {
               <button type="button" className="btn-electric" disabled={importando} onClick={importar}>{importando ? 'Cargando…' : 'Cargar planilla'}</button>
             </>
           )}
-          <button type="button" className="btn-secondary" style={{ marginLeft: '8px' }} onClick={() => setImportacion(null)}>Cerrar</button>
+          <button type="button" className="btn-secondary mt-10" onClick={() => setImportacion(null)}>Cerrar</button>
         </div>
       )}
 

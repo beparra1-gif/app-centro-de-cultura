@@ -20,6 +20,7 @@ const NOMBRE = 'Copa E2E Recorrido';
 const JUGADORA = { rut: rut(99700031), nombre: 'Ana Leona' };
 const STAFF = { rut: rut(99700032), nombre: 'Carla Entrenadora' };
 const RIVAL = { rut: rut(99700033), nombre: 'Bea Puma' };
+const CLUB_NUEVO = 'E2E Halcones Club';
 const NUEVA = { rut: rut(99700034), nombre: 'Dani Nueva' };
 
 let idTorneo = null;
@@ -38,11 +39,13 @@ test.setTimeout(90000);
 test.beforeAll(async () => {
   await crearDatosPrueba(pool);
   await borrarTorneoPrueba();
+  await pool.query('DELETE FROM clubes WHERE nombre_club = $1', [CLUB_NUEVO]);
   // La portada muestra un solo torneo: se apagan los demás mientras corre la prueba.
   portadaPrevia = (await pool.query('UPDATE torneos SET mostrar_en_portada = false WHERE mostrar_en_portada RETURNING id_torneo')).rows.map((r) => r.id_torneo);
 });
 test.afterAll(async () => {
   await borrarTorneoPrueba();
+  await pool.query('DELETE FROM clubes WHERE nombre_club = $1', [CLUB_NUEVO]);
   if (portadaPrevia.length) await pool.query('UPDATE torneos SET mostrar_en_portada = true WHERE id_torneo = ANY($1)', [portadaPrevia]);
   await limpiarDatosPrueba(pool);
   await pool.end();
@@ -53,13 +56,18 @@ test('el admin crea el torneo y lo deja en la portada', async ({ page }) => {
   await page.getByRole('button', { name: /Torneos/ }).first().click();
   await page.getByRole('button', { name: 'Crear torneo' }).click();
   await page.getByPlaceholder('Ej: Copa Verano 2026').fill(NOMBRE);
-  await page.getByPlaceholder(/Ej: U-13, U-15/).fill('U-15');
+  // Ramas y categorías con casillas; U-15 es una categoría nueva con 2 equipos esperados.
+  await page.getByRole('checkbox', { name: 'Femenina' }).check();
+  await page.getByRole('checkbox', { name: 'Mixta' }).uncheck();
+  await page.getByLabel('Nueva categoría').fill('u-15');
+  await page.getByRole('button', { name: 'Agregar categoría' }).click();
+  await page.getByLabel('Equipos esperados en U-15').fill('2');
   await page.getByLabel(/Mostrar en la portada/).check();
   await page.getByRole('button', { name: 'Guardar torneo' }).click();
   await expect(page.getByText(NOMBRE).first()).toBeVisible({ timeout: 15000 });
 
-  const { rows: [t] } = await pool.query('SELECT id_torneo, mostrar_en_portada FROM torneos WHERE nombre_torneo = $1', [NOMBRE]);
-  expect(t.mostrar_en_portada).toBe(true);
+  const { rows: [t] } = await pool.query('SELECT id_torneo, mostrar_en_portada, rama, categorias, equipos_esperados FROM torneos WHERE nombre_torneo = $1', [NOMBRE]);
+  expect(t).toMatchObject({ mostrar_en_portada: true, rama: 'Femenina', categorias: 'U-15', equipos_esperados: { 'U-15': 2 } });
   idTorneo = t.id_torneo;
 
   // Equipos, planillas y un partido pendiente (lo que el admin sube por Excel).
@@ -81,6 +89,57 @@ test('el admin crea el torneo y lo deja en la portada', async ({ page }) => {
      VALUES ($1, NOW() + INTERVAL '3 days', 'E2E Leonas', 'E2E Pumas', 'pendiente', 'U-15')`,
     [idTorneo]
   );
+});
+
+test('el admin agrega un club nuevo desde la ventana de clubes, en su categoría', async ({ page }) => {
+  await iniciarSesion(page, CUENTAS.super_admin.rut);
+  await page.getByRole('button', { name: /Torneos/ }).first().click();
+  await page.getByRole('button', { name: new RegExp(NOMBRE) }).first().click();
+  await page.getByRole('tab', { name: 'Equipos' }).click();
+  await expect(page.locator('.te-cupos')).toContainText('U-15 2 de 2 equipos');
+  await page.getByRole('button', { name: 'Agregar equipos' }).click();
+  const ventana = page.getByRole('dialog');
+  await expect(ventana.getByRole('listitem', { name: /E2E Leonas/ }).or(ventana.getByText('Centro de Cultura Física'))).toBeVisible();
+  await ventana.getByRole('button', { name: /Nuevo club con su logo/ }).click();
+  await ventana.getByLabel('Nombre del club').fill(CLUB_NUEVO);
+  await ventana.getByRole('button', { name: 'Guardar club' }).click();
+  await expect(ventana.getByRole('checkbox', { name: /U-15/ })).toBeChecked();
+  await ventana.getByRole('button', { name: 'Agregar en 1 categoría' }).click();
+  await expect(page.locator('.te-cupos')).toContainText('U-15 3 de 2 equipos');
+  const { rows } = await pool.query('SELECT categoria FROM torneo_equipos WHERE id_torneo = $1 AND nombre_equipo = $2', [idTorneo, CLUB_NUEVO]);
+  expect(rows).toEqual([{ categoria: 'U-15' }]);
+  expect((await pool.query('SELECT 1 FROM clubes WHERE nombre_club = $1', [CLUB_NUEVO])).rowCount).toBe(1);
+
+  // Con logo, los colores se sugieren desde el logo (no quedan los de fábrica).
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Agregar equipos' }).click();
+  await ventana.getByLabel('Buscar club').fill('Cultura');
+  await ventana.getByRole('listitem').filter({ hasText: 'Centro de Cultura Física' }).first().click();
+  await expect(ventana.getByLabel('Color principal')).not.toHaveValue('#0b2a5b', { timeout: 5000 });
+  await ventana.screenshot({ path: 'test-results/ventana-clubes.png' });
+
+  // En el teléfono, los botones de la planilla no se salen de la pantalla.
+  await ventana.getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByRole('tab', { name: /Deportistas y staff/ }).click();
+  for (const nombre of [/Descargar plantilla Excel/, /Subir planilla/]) {
+    const caja = await page.getByText(nombre).first().boundingBox();
+    expect(caja.x + caja.width).toBeLessThanOrEqual(390);
+  }
+  await page.addStyleTag({ content: '.bottom-nav, nav { display: none !important; }' });
+  await page.locator('.tpm-acciones').screenshot({ path: 'test-results/planilla-botones.png' });
+
+  // El afiche con QR se descarga como PDF sin salir de la app (en el iPhone,
+  // la ventana de impresión dejaba al usuario sin cómo volver).
+  await page.getByRole('tab', { name: 'Avisos y QR' }).click();
+  // Sin menú de compartir (en el teléfono sí aparece): descarga directa.
+  await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true }));
+  const [descarga] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Descargar afiche PDF con QR/ }).click()]);
+  expect(descarga.suggestedFilename()).toBe(`QR ${NOMBRE}.pdf`);
+  const pdf = await descarga.path().then((r) => import('node:fs').then((fs) => fs.readFileSync(r)));
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(pdf.length).toBeGreaterThan(5000); // lleva la imagen del QR
+  await descarga.saveAs('test-results/afiche-qr.pdf');
+  await expect(page.getByRole('tab', { name: 'Avisos y QR' })).toBeVisible();
 });
 
 const entrarAlTorneo = async (page, rutPersona) => {

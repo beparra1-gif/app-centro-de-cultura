@@ -39,7 +39,7 @@ import {
 } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
-import { esUrlVideoInterno, esUrlYoutube, obtenerThumbnailYoutube } from '../utils/contenidoMultimedia';
+import { esEnlaceYoutube, esUrlVideoInterno, esUrlYoutube, obtenerThumbnailYoutube } from '../utils/contenidoMultimedia';
 import { confirmAction } from '../utils/confirmDialog';
 import LogoAvatar from './LogoAvatar';
 import LogoPicker from './LogoPicker';
@@ -53,7 +53,6 @@ import TarifasPanel from './TarifasPanel';
 import RespaldosPanel from './RespaldosPanel';
 import ConocenosEditor from './ConocenosEditor';
 import ErroresAppPanel from './ErroresAppPanel';
-import CumpleanosMes from './CumpleanosMes';
 import FichaPersonaModal from './FichaPersonaModal';
 import UsuariosCuentasPanel from './UsuariosCuentasPanel';
 import { CertificadosAdmin } from './Certificados';
@@ -103,6 +102,12 @@ const MESES_ABREV_RECAUDACION = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul'
 const NOMBRES_MESES_RECAUDACION = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 const ANIO_RECAUDACION = ANIO_COBRO;
 
+// Formulario de resultados: 4 cuartos vacíos; al editar se completan hasta 4 (o los alargues que tenga).
+const cuartosVacios = () => Array.from({ length: 4 }, () => ({ l: '', v: '' }));
+const cuartosParaFormulario = (cuartos) => {
+  const cargados = (Array.isArray(cuartos) ? cuartos : []).map((q) => ({ l: String(q.l ?? ''), v: String(q.v ?? '') }));
+  return [...cargados, ...cuartosVacios()].slice(0, Math.max(4, cargados.length));
+};
 const esComprobanteImagen = (url = '') => /^data:image\//i.test(url) || /\.(png|jpe?g|webp|gif)(\?|$)/i.test(url);
 
 
@@ -523,8 +528,13 @@ function SuperAdminPanel({
     tipo_aviso: 'proximo',
     hora_partido: '',
     afiche_url: '',
+    link_transmision_vivo: '',
+    cuartos: cuartosVacios(),
     audiencia: { tipo: 'categoria' },
   });
+  // Partidos y resultados: el formulario se abre con el botón + (primero se ve lo publicado).
+  const [mostrarFormResultado, setMostrarFormResultado] = useState(false);
+  const formResultadoRef = useRef(null);
   const [subiendoAfiche, setSubiendoAfiche] = useState(false);
   const [torneosDisponibles, setTorneosDisponibles] = useState([]);
   const [comprobanteEnVista, setComprobanteEnVista] = useState(null); // { url, esImagen } | null
@@ -1686,9 +1696,12 @@ function SuperAdminPanel({
       tipo_aviso: 'proximo',
       hora_partido: '',
       afiche_url: '',
+      link_transmision_vivo: '',
+      cuartos: cuartosVacios(),
       audiencia: { tipo: 'categoria' },
     });
     setPartidoEditandoId(null);
+    setMostrarFormResultado(false);
   };
 
   // Nuestro club lleva su logo sea local o visita, aunque el campo esté vacío.
@@ -1708,12 +1721,21 @@ function SuperAdminPanel({
     const {
       equipo_local, equipo_visitante,
       logo_local_url, logo_visitante_url, torneo_nombre, torneo_logo_url, id_torneo,
-      pts_local, pts_visitante, cancha_sede, fecha_hora, publicado, tipo_aviso, hora_partido, afiche_url, audiencia,
+      pts_local, pts_visitante, cancha_sede, fecha_hora, publicado, tipo_aviso, hora_partido, afiche_url, audiencia, link_transmision_vivo, cuartos,
     } = formResultado;
     const esProximo = tipo_aviso === 'proximo';
     if (!equipo_visitante.trim()) { showToast({ message: 'Ingresa el nombre del equipo visitante.', type: 'error' }); return; }
-    if (!esProximo && (pts_local === '' || pts_visitante === '')) { showToast({ message: 'Ingresa los puntos de ambos equipos.', type: 'error' }); return; }
+    if (!esProximo && (pts_local === '' || pts_visitante === '') && !(cuartos || []).some((q) => q.l !== '' && q.v !== '')) { showToast({ message: 'Ingresa los puntos de ambos equipos.', type: 'error' }); return; }
     if (audiencia?.tipo === 'personas' && !(audiencia.ruts || []).length) { showToast({ message: 'Elige al menos un deportista que verá el aviso.', type: 'error' }); return; }
+    if (audiencia?.tipo === 'categorias' && !(audiencia.categorias || []).length) { showToast({ message: 'Elige al menos una categoría que verá el aviso.', type: 'error' }); return; }
+    // Cuartos: solo los que tienen ambos puntos; si faltan los totales se usan las sumas.
+    const cuartosCargados = esProximo ? [] : (cuartos || []).filter((q) => q.l !== '' && q.v !== '').map((q) => ({ l: Number(q.l), v: Number(q.v) }));
+    const sumaCuartos = cuartosCargados.reduce((acc, q) => ({ l: acc.l + q.l, v: acc.v + q.v }), { l: 0, v: 0 });
+    if (cuartosCargados.length && pts_local !== '' && pts_visitante !== '' && (sumaCuartos.l !== Number(pts_local) || sumaCuartos.v !== Number(pts_visitante))) {
+      showToast({ message: `Los cuartos suman ${sumaCuartos.l} – ${sumaCuartos.v}, pero el resultado dice ${pts_local} – ${pts_visitante}. Corrige uno de los dos.`, type: 'error' });
+      return;
+    }
+    if (link_transmision_vivo?.trim() && !esEnlaceYoutube(link_transmision_vivo)) { showToast({ message: 'El enlace de transmisión debe ser de YouTube (youtube.com o youtu.be).', type: 'error' }); return; }
     try {
       setGuardandoResultado(true);
       const payload = {
@@ -1725,8 +1747,9 @@ function SuperAdminPanel({
         torneo_nombre: torneo_nombre || null,
         torneo_logo_url: torneo_logo_url || null,
         id_torneo: id_torneo || null,
-        pts_local: esProximo ? 0 : Number(pts_local),
-        pts_visitante: esProximo ? 0 : Number(pts_visitante),
+        pts_local: esProximo ? 0 : (pts_local === '' ? sumaCuartos.l : Number(pts_local)),
+        pts_visitante: esProximo ? 0 : (pts_visitante === '' ? sumaCuartos.v : Number(pts_visitante)),
+        cuartos: cuartosCargados,
         rama: formResultado.rama,
         categoria: formResultado.categoria,
         cancha_sede,
@@ -1735,6 +1758,7 @@ function SuperAdminPanel({
         publicado: publicado !== false,
         hora_partido: hora_partido || '',
         afiche_url: afiche_url || '',
+        link_transmision_vivo: (link_transmision_vivo || '').trim(),
         audiencia: audiencia || { tipo: 'todos' },
       };
 
@@ -2791,19 +2815,6 @@ function SuperAdminPanel({
         ].map((g) => ({ ...g, items: g.items.filter((i) => i.ver) })).filter((g) => g.items.length);
         return (
           <div className="fade-in pn-panel">
-            {puedeAdminCompleto && (
-              <CumpleanosMes
-                jugadores={jugadoresAdminTodos || []}
-                cuentas={cuentasAdminTodas || []}
-                onVer={(c) => {
-                  const norm = (r) => String(r || '').replace(/[.\s-]/g, '').toUpperCase();
-                  const raw = c.tipo === 'jugador'
-                    ? (jugadoresAdminTodos || []).find((j) => norm(j.rut_jugador) === c.clave)
-                    : (cuentasAdminTodas || []).find((x) => norm(x.rut) === c.clave);
-                  if (raw) setFichaPersona({ tipo: c.tipo, raw });
-                }}
-              />
-            )}
             {grupos.map((g) => (
               <section key={g.titulo} className="pn-grupo" aria-label={g.titulo}>
                 <h3 className="pn-grupo-titulo">{g.titulo}</h3>
@@ -5596,7 +5607,7 @@ function SuperAdminPanel({
               <Megaphone size={15} /> {publicandoForm ? 'Guardando...' : (publicacionEditandoId ? 'Actualizar publicación' : 'Publicar en el Muro')}
             </button>
             {publicacionEditandoId && (
-              <button className="btn-secondary" onClick={cancelarEdicionPublicacion} style={{ marginLeft: '8px' }}>
+              <button className="btn-secondary mt-10" onClick={cancelarEdicionPublicacion}>
                 Cancelar edición
               </button>
             )}
@@ -5640,8 +5651,14 @@ function SuperAdminPanel({
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
           <h3 className="section-title"><Trophy size={18} style={{ marginRight: '8px', verticalAlign: 'middle' }} />Partidos y resultados</h3>
           <p style={{ fontSize: '13px', color: 'var(--texto-secundario)', marginBottom: '12px' }}>
-            Publica el próximo partido antes del juego (fecha, hora, lugar y afiche) y, cuando termine, edítalo para cargar el resultado.
+            Toca + para publicar el próximo partido (fecha, hora, lugar, afiche y transmisión) o un resultado. Cuando termine el juego, edítalo para cargar el marcador y los cuartos.
           </p>
+          <div className="rf-barra">
+            <button type="button" className="rf-agregar" onClick={() => (mostrarFormResultado ? resetFormResultado() : setMostrarFormResultado(true))} aria-expanded={mostrarFormResultado} aria-label={mostrarFormResultado ? 'Cerrar formulario' : 'Agregar partido o resultado'} title={mostrarFormResultado ? 'Cerrar' : 'Agregar partido o resultado'}>
+              {mostrarFormResultado ? <X size={26} /> : <Plus size={26} />}
+            </button>
+          </div>
+          {mostrarFormResultado && (<div ref={formResultadoRef}>
           <div className="segment-control mb-15" role="radiogroup" aria-label="Qué vas a publicar">
             <button type="button" role="radio" aria-checked={formResultado.tipo_aviso === 'proximo'} className={`segment-btn ${formResultado.tipo_aviso === 'proximo' ? 'active' : ''}`} onClick={() => setFormResultado((p) => ({ ...p, tipo_aviso: 'proximo' }))}>Próximo partido</button>
             <button type="button" role="radio" aria-checked={formResultado.tipo_aviso !== 'proximo'} className={`segment-btn ${formResultado.tipo_aviso !== 'proximo' ? 'active' : ''}`} onClick={() => setFormResultado((p) => ({ ...p, tipo_aviso: 'resultado' }))}>Resultado final</button>
@@ -5711,6 +5728,7 @@ function SuperAdminPanel({
                     logo_visitante_url: p.logo_local_url,
                     pts_local: p.pts_visitante,
                     pts_visitante: p.pts_local,
+                    cuartos: (p.cuartos || []).map((q) => ({ l: q.v, v: q.l })),
                   }))}
                 >
                   ⇄ Intercambiar local / visita
@@ -5788,6 +5806,10 @@ function SuperAdminPanel({
                 <input type="time" className="form-input" value={formResultado.hora_partido || ''} onChange={(e) => setFormResultado((p) => ({ ...p, hora_partido: e.target.value }))} />
               </div>
               <div className="form-group">
+                <label htmlFor="pp-link-youtube">Transmisión en YouTube (enlace, opcional)</label>
+                <input id="pp-link-youtube" type="url" inputMode="url" className="form-input" value={formResultado.link_transmision_vivo || ''} onChange={(e) => setFormResultado((p) => ({ ...p, link_transmision_vivo: e.target.value }))} placeholder="https://youtube.com/live/..." />
+              </div>
+              <div className="form-group">
                 <label>Afiche (imagen, opcional)</label>
                 <input
                   type="file"
@@ -5823,6 +5845,33 @@ function SuperAdminPanel({
                 )}
               </div>
             </div>
+            {formResultado.tipo_aviso !== 'proximo' && (
+              <fieldset className="rf-cuartos">
+                <legend>Puntos por cuarto (opcional)</legend>
+                <table>
+                  <thead><tr><th aria-label="Equipo" />{formResultado.cuartos.map((_, i) => <th key={i} scope="col">{i < 4 ? `Q${i + 1}` : `T${i - 3}`}</th>)}</tr></thead>
+                  <tbody>
+                    {[['l', formResultado.equipo_local || 'Local'], ['v', formResultado.equipo_visitante || 'Visita']].map(([lado, nombre]) => (
+                      <tr key={lado}>
+                        <th scope="row">{nombre}</th>
+                        {formResultado.cuartos.map((q, i) => (
+                          <td key={i}>
+                            <input type="number" min="0" inputMode="numeric" className="form-input" aria-label={`${nombre} ${i < 4 ? `cuarto ${i + 1}` : `alargue ${i - 3}`}`} value={q[lado]}
+                              onChange={(e) => setFormResultado((p) => ({ ...p, cuartos: p.cuartos.map((c, j) => (j === i ? { ...c, [lado]: e.target.value } : c)) }))} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="rf-cuartos-pie">
+                  <span>Si dejas vacío el resultado final, se usa la suma de los cuartos.</span>
+                  {formResultado.cuartos.length < 8 && (
+                    <button type="button" className="btn-secondary tc-btn" onClick={() => setFormResultado((p) => ({ ...p, cuartos: [...p.cuartos, { l: '', v: '' }] }))}>+ Alargue</button>
+                  )}
+                </div>
+              </fieldset>
+            )}
             <AudienciaPartido
               partido={formResultado}
               jugadores={jugadoresAdmin}
@@ -5838,13 +5887,14 @@ function SuperAdminPanel({
                 : (partidoEditandoId ? 'Guardar resultado' : 'Registrar resultado')}
             </button>
             {partidoEditandoId && (
-              <button className="btn-secondary" onClick={resetFormResultado} style={{ marginLeft: '8px' }}>
+              <button className="btn-secondary mt-10" onClick={resetFormResultado}>
                 Cancelar edición
               </button>
             )}
           </div>
+          </div>)}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginTop: '20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginTop: '12px' }}>
             <h4 className="section-title" style={{ margin: 0 }}>Últimos partidos registrados</h4>
             <button className="btn-secondary" onClick={borrarPartidosPrueba}>
               Borrar partidos de prueba
@@ -5868,6 +5918,8 @@ function SuperAdminPanel({
                 fechaISO: p.fecha_hora || null,
                 hora: p.hora_partido || '',
                 aficheUrl: p.afiche_url || '',
+                linkTransmision: p.link_transmision_vivo || '',
+                cuartos: (Array.isArray(p.cuartos) ? p.cuartos : []).map((q) => ({ mio: Number(q.l) || 0, rival: Number(q.v) || 0 })),
                 audienciaTexto: describirAudiencia(p, jugadoresAdmin),
                 miEquipo: Number(p.pts_local || 0),
                 rival: Number(p.pts_visitante || 0),
@@ -5894,6 +5946,8 @@ function SuperAdminPanel({
                     tipo_aviso: p.estado_juego === 'pendiente' ? 'proximo' : 'resultado',
                     hora_partido: p.hora_partido || '',
                     afiche_url: p.afiche_url || '',
+                    link_transmision_vivo: p.link_transmision_vivo || '',
+                    cuartos: cuartosParaFormulario(p.cuartos),
                     audiencia: p.audiencia || { tipo: 'todos' },
                     rama: p.rama || ((p.categoria_rama || '').toLowerCase().includes('femen') ? 'Femenina' : 'Masculina'),
                     categoria: p.categoria || p.categoria_rama || 'General',
@@ -5902,7 +5956,8 @@ function SuperAdminPanel({
                     publicado: p.publicado !== false,
                   });
                   setVistaAdmin('resultados');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  setMostrarFormResultado(true);
+                  setTimeout(() => formResultadoRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
                 }
               }}
               onBorrar={async (partidoId) => {

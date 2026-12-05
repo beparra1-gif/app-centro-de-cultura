@@ -513,6 +513,8 @@ function App() {
           proximo: p.estado_juego === 'pendiente',
           hora: p.hora_partido || '',
           aficheUrl: p.afiche_url || '',
+          linkTransmision: p.link_transmision_vivo || '',
+          cuartos: (Array.isArray(p.cuartos) ? p.cuartos : []).map((q) => (jugamosDeLocal ? { mio: Number(q.l) || 0, rival: Number(q.v) || 0 } : { mio: Number(q.v) || 0, rival: Number(q.l) || 0 })),
           ubicacion: p.cancha_sede || '',
           miEquipo: Number(ptsMios || 0),
           rival: Number(ptsDelRival || 0),

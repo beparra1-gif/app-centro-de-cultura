@@ -11,6 +11,8 @@ import TorneoInscripciones from './TorneoInscripciones';
 import TorneoFotosManager from './TorneoFotosManager';
 import TorneoParticipantesManager from './TorneoParticipantesManager';
 import TorneoAvisosQR from './TorneoAvisosQR';
+import CategoriasTorneoEditor from './CategoriasTorneoEditor';
+import { camposCategoriasTorneo, leerCategoriasTorneo } from '../utils/categoriasTorneo';
 import { subirImagenTorneo } from '../utils/torneoFixture';
 import { absolutizarLogoUrl } from '../utils/logoResolver';
 
@@ -41,6 +43,10 @@ const TORNEO_FORM_VACIO = {
   logo_url: '',
   categorias: '',
   mostrar_en_portada: false,
+  // Editor de categorías (no se envían tal cual: ver camposCategoriasTorneo).
+  ramasSel: ['Mixta'],
+  basesSel: [],
+  esperados: {},
 };
 
 function TorneosPanel({ puedeGestionar = false }) {
@@ -134,6 +140,8 @@ function TorneosPanel({ puedeGestionar = false }) {
       logo_url: t.logo_url || '',
       categorias: t.categorias || '',
       mostrar_en_portada: Boolean(t.mostrar_en_portada),
+      ...(({ ramas, bases }) => ({ ramasSel: ramas, basesSel: bases }))(leerCategoriasTorneo({ rama: t.rama, categorias: t.categorias })),
+      esperados: t.equipos_esperados || {},
     });
     setTorneoEditandoId(t.id_torneo);
     setMostrarFormCrear(true);
@@ -156,9 +164,10 @@ function TorneosPanel({ puedeGestionar = false }) {
     }
     setCreandoTorneo(true);
     try {
+      const { ramasSel, basesSel, esperados, ...datos } = formTorneo;
       const payload = {
-        ...formTorneo,
-        cantidad_equipos: formTorneo.cantidad_equipos ? Number(formTorneo.cantidad_equipos) : null,
+        ...datos,
+        ...camposCategoriasTorneo({ ramas: ramasSel, bases: basesSel, esperados }),
         fecha_inicio: formTorneo.fecha_inicio || null,
         fecha_fin: formTorneo.fecha_fin || null,
       };
@@ -267,18 +276,6 @@ function TorneosPanel({ puedeGestionar = false }) {
               <input className="form-input" value={formTorneo.nombre_torneo} onChange={(e) => setFormTorneo((p) => ({ ...p, nombre_torneo: e.target.value }))} placeholder="Ej: Copa Verano 2026" />
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Rama</label>
-              <select className="form-input" value={formTorneo.rama} onChange={(e) => setFormTorneo((p) => ({ ...p, rama: e.target.value }))}>
-                <option>Mixta</option>
-                <option>Femenina</option>
-                <option>Masculina</option>
-              </select>
-            </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Categoría</label>
-              <input className="form-input" value={formTorneo.categoria} onChange={(e) => setFormTorneo((p) => ({ ...p, categoria: e.target.value }))} placeholder="Ej: SUB-15" />
-            </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Fecha inicio</label>
               <input type="date" className="form-input" value={formTorneo.fecha_inicio} onChange={(e) => setFormTorneo((p) => ({ ...p, fecha_inicio: e.target.value }))} />
             </div>
@@ -295,10 +292,6 @@ function TorneosPanel({ puedeGestionar = false }) {
               <input className="form-input" value={formTorneo.organizador} onChange={(e) => setFormTorneo((p) => ({ ...p, organizador: e.target.value }))} placeholder={formTorneo.tipo === 'externo' ? 'Ej: Liga Regional de Básquetbol' : 'Centro de Cultura Física'} />
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Cantidad de equipos</label>
-              <input type="number" min="2" className="form-input" value={formTorneo.cantidad_equipos} onChange={(e) => setFormTorneo((p) => ({ ...p, cantidad_equipos: e.target.value }))} />
-            </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Formato</label>
               <div className="segment-control" style={{ gap: '6px' }}>
                 <button type="button" className={`segment-btn ${formTorneo.tipo_formato === 'liga' ? 'active' : ''}`} onClick={() => setFormTorneo((p) => ({ ...p, tipo_formato: 'liga' }))}>
@@ -310,10 +303,12 @@ function TorneosPanel({ puedeGestionar = false }) {
               </div>
             </div>
           </div>
-          <div className="form-group" style={{ margin: '10px 0 0' }}>
-            <label>Categorías del torneo (separadas por coma)</label>
-            <input className="form-input" value={formTorneo.categorias} onChange={(e) => setFormTorneo((p) => ({ ...p, categorias: e.target.value }))} placeholder="Ej: U-13, U-15, U-18 (vacío = una sola categoría)" />
-          </div>
+          <CategoriasTorneoEditor
+            ramas={formTorneo.ramasSel}
+            bases={formTorneo.basesSel}
+            esperados={formTorneo.esperados}
+            onCambiar={(c) => setFormTorneo((p) => ({ ...p, ...(c.ramas ? { ramasSel: c.ramas } : {}), ...(c.bases ? { basesSel: c.bases } : {}), ...(c.esperados ? { esperados: c.esperados } : {}) }))}
+          />
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '10px', flexWrap: 'wrap' }}>
             {formTorneo.logo_url && <img src={absolutizarLogoUrl(formTorneo.logo_url)} alt="Logo del torneo" style={{ width: 48, height: 48, objectFit: 'contain', borderRadius: 8 }} />}
             <label className="btn-secondary" style={{ width: 'auto', cursor: 'pointer' }}>
@@ -423,6 +418,7 @@ function TorneosPanel({ puedeGestionar = false }) {
                           idTorneo={t.id_torneo}
                           equipos={equiposTorneo}
                           categorias={categoriasDeTorneo(t)}
+                          esperados={t.equipos_esperados || {}}
                           onEquiposChanged={() => cargarTablaYEquipos(t.id_torneo)}
                         />
                       )}
