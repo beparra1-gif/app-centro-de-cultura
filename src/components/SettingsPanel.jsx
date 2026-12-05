@@ -16,7 +16,6 @@ const FILTROS_ROL_PERMISOS = [
   { etiqueta: 'Socio+Apoderado', roles: ['socio_apoderado'] },
   { etiqueta: 'Directiva', roles: ['directiva'] },
   { etiqueta: 'Deportista', roles: ['jugador', 'deportista'] },
-  { etiqueta: 'Mesa', roles: ['mesa'] },
 ];
 
 function SettingsPanel({

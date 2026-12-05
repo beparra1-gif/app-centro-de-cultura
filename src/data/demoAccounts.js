@@ -21,13 +21,6 @@ export const cuentasDemo = [
     password: 'StaffCCF2026!',
   },
   {
-    perfil: 'mesa',
-    etiqueta: 'Mesa',
-    correo: 'mesa@ccf.local',
-    rut: '30000003-7',
-    password: 'MesaCCF2026!',
-  },
-  {
     perfil: 'jugador',
     etiqueta: 'Jugador',
     correo: 'jugador@ccf.local',

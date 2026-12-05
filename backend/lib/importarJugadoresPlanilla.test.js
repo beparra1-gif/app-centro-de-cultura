@@ -71,3 +71,47 @@ describe('planificarImportacionJugadores', () => {
     expect(plan.omitidos.map((o) => o.motivo)).toEqual(['RUT del jugador inválido', 'RUT repetido en la planilla']);
   });
 });
+
+describe('planilla simple de carga masiva (con correo del apoderado)', () => {
+  const [S1, S2, APO3, APO4] = [99710011, 99710012, 99710103, 99710104].map(rut);
+  const texto = [
+    fila('Nombre jugador', 'RUT jugador', 'Fecha nacimiento', 'Nombre apoderado', 'RUT apoderado', 'Correo apoderado'),
+    fila('Sofía Pérez Soto', S1, '10/03/2014', 'Laura Soto Díaz', APO3, 'Laura.Soto@Mail.com '),
+    fila('Tomás Pérez Soto', S2, '2016-08-01', 'Laura Soto Díaz', APO3, ''),
+    fila('Otro Niño', rut(99710013), '01/01/2015', 'Pedro Rojas', APO4, 'tomado@mail.com'),
+    fila('Correo Malo', rut(99710014), '01/01/2015', 'Ana Paz', APO2, 'sin-arroba'),
+  ].join('\n');
+  const cuentas = [
+    { rut: APO2, nombres: 'Ana', apellido_paterno: 'Paz', correo: `${APO2}@actualizar.local` },
+    { rut: APO, nombres: 'Dueño', apellido_paterno: 'Correo', correo: 'tomado@mail.com' },
+  ];
+  const plan = planificarImportacionJugadores({ texto, cuentas, hoy: new Date(2027, 2, 1) });
+  const apo = (r) => plan.apoderados.find((a) => a.rut === r);
+
+  it('lee nombre, RUT y nacimiento del jugador sin fecha de ingreso', () => {
+    expect(plan.crear.map((c) => [c.ficha.rut_jugador, c.ficha.fecha_nacimiento, c.ficha.fecha_ingreso]))
+      .toEqual([[S1, '2014-03-10', null], [S2, '2016-08-01', null], [rut(99710013), '2015-01-01', null], [rut(99710014), '2015-01-01', null]]);
+  });
+  it('crea la cuenta del apoderado con su correo (una por RUT) y lo pone en la ficha', () => {
+    expect(apo(APO3)).toMatchObject({ existe: false, correo: 'laura.soto@mail.com', hijos: ['Sofía Pérez Soto', 'Tomás Pérez Soto'] });
+    expect(apo(APO3).cuenta.correo).toBe('laura.soto@mail.com');
+    expect(plan.crear[0].ficha.correo_apoderado).toBe('laura.soto@mail.com');
+  });
+  it('no usa un correo de otra cuenta ni uno inválido', () => {
+    expect(apo(APO4).correo).toBeNull();
+    expect(plan.crear[2].avisos).toEqual(['el correo tomado@mail.com ya es de otra cuenta']);
+    expect(plan.crear[3].avisos).toEqual(['correo del apoderado inválido ("sin-arroba")']);
+    expect(plan.resumen.completarCorreos).toBe(0);
+  });
+});
+
+it('completa el correo de un apoderado existente que solo tenía correo provisorio', () => {
+  const [J, A] = [99710021, 99710105].map(rut);
+  const plan = planificarImportacionJugadores({
+    texto: fila('Hijo Nuevo', J, '01/01/2015', 'Mamá Existente', A, 'mama@mail.com'),
+    cuentas: [{ rut: A, nombres: 'Mamá', apellido_paterno: 'Existente', correo: `${A}@actualizar.local` }],
+  });
+  expect(plan.apoderados[0]).toMatchObject({ existe: true, completarCorreo: true, correo: 'mama@mail.com' });
+  expect(plan.resumen.completarCorreos).toBe(1);
+  expect(plan.crear[0].ficha.correo_apoderado).toBe('mama@mail.com');
+});

@@ -4426,7 +4426,7 @@ app.post('/api/auth/login', authRateLimiter, async (req, res) => {
         correo_registrado: esCorreoReal(cuentaFinal.correo),
         correo_disponible: correoDisponible(),
         access_profiles: rolSistema === 'super_admin'
-          ? ['super_admin', 'admin', 'staff', 'mesa', 'jugador', 'visita']
+          ? ['super_admin', 'admin', 'staff', 'jugador', 'visita']
           : [rolSistema]
       }
     });
@@ -8291,26 +8291,38 @@ app.post('/api/jugadores/importar-planilla', authenticate, requireRole('super_ad
     ]);
     const plan = planificarImportacionJugadores({ texto, rama, jugadores: jugadores.rows, cuentas: cuentas.rows });
     if (!aplicar) return res.json(plan);
-    if (['crear', 'completar', 'crearApoderados'].some((k) => Number(resumen[k] || 0) !== plan.resumen[k])) {
+    if (['crear', 'completar', 'crearApoderados', 'completarCorreos'].some((k) => Number(resumen[k] || 0) !== Number(plan.resumen[k] || 0))) {
       return res.status(409).json({ error: 'Los datos cambiaron desde que revisaste. Vuelve a revisar antes de aplicar.', resumen: plan.resumen });
     }
     const client = await pool.connect();
     let apoderadosCreados = 0;
     let creados = 0;
     let completados = 0;
+    let correosCompletados = 0;
     try {
       await client.query('BEGIN');
       // Apoderado sin cuenta: se crea sin clave (activa con el código del club)
-      // y con correo provisorio, como el resto de cuentas sin correo.
+      // y con el correo de la planilla (o uno provisorio si no viene).
       for (const { cuenta } of plan.apoderados.filter((a) => !a.existe)) {
         const r = await client.query(
           `INSERT INTO cuentas (correo, rut, nombres, apellido_paterno, apellido_materno, rol, perfil_principal, estado, forzar_clave)
            SELECT $1, $2::varchar, $3, $4, $5, 'apoderado', 'apoderado', 'activo', true
            WHERE NOT EXISTS (SELECT 1 FROM cuentas WHERE REPLACE(REPLACE(UPPER(rut), '.', ''), '-', '') = REPLACE(UPPER($2::varchar), '-', ''))
            ON CONFLICT DO NOTHING`,
-          [construirCorreoPlaceholderDesdeRut(cuenta.rut.replace('-', '')), cuenta.rut, cuenta.nombres || null, cuenta.apellido_paterno || null, cuenta.apellido_materno || null]
+          [cuenta.correo || construirCorreoPlaceholderDesdeRut(cuenta.rut.replace('-', '')), cuenta.rut, cuenta.nombres || null, cuenta.apellido_paterno || null, cuenta.apellido_materno || null]
         );
         apoderadosCreados += r.rowCount;
+      }
+      // Cuentas que ya existían sin correo real: se completa con el de la planilla.
+      for (const a of plan.apoderados.filter((x) => x.completarCorreo)) {
+        const r = await client.query(
+          `UPDATE cuentas SET correo = $2
+           WHERE REPLACE(REPLACE(UPPER(rut), '.', ''), '-', '') = REPLACE(UPPER($1::varchar), '-', '')
+             AND (COALESCE(TRIM(correo), '') = '' OR correo ILIKE '%@actualizar.local')
+             AND NOT EXISTS (SELECT 1 FROM cuentas WHERE LOWER(correo) = LOWER($2))`,
+          [a.rut, a.correo]
+        );
+        correosCompletados += r.rowCount;
       }
       for (const { ficha: f } of plan.crear) {
         const r = await client.query(
@@ -8342,11 +8354,11 @@ app.post('/api/jugadores/importar-planilla', authenticate, requireRole('super_ad
     } finally {
       client.release();
     }
-    if (apoderadosCreados) sheetsSyncManager.enqueueTable('cuentas');
+    if (apoderadosCreados || correosCompletados) sheetsSyncManager.enqueueTable('cuentas');
     if (creados || completados) sheetsSyncManager.enqueueTable('jugadores');
     await sheetsSyncManager.flush().catch((e) => console.error('[IMPORTAR-JUGADORES] flush Sheets:', e.message));
     console.log(`[IMPORTAR-JUGADORES] ${creados} jugadores creados, ${completados} completados, ${apoderadosCreados} apoderados creados (por ${req.actor?.rut}).`);
-    return res.json({ ok: true, creados, completados, apoderadosCreados, resumen: plan.resumen });
+    return res.json({ ok: true, creados, completados, apoderadosCreados, correosCompletados, resumen: plan.resumen });
   } catch (err) {
     console.error('[POST /api/jugadores/importar-planilla]', err);
     return res.status(500).json({ error: err.message });

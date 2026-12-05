@@ -128,7 +128,11 @@ export const iniciarSesion = async (page, rut) => {
   // engranaje de Configuración, que solo existe con sesión iniciada.
   await expect(page.getByTitle('Configuración y Perfil')).toBeVisible({ timeout: 15000 });
   await expect(page.locator('.nav-item').first()).toBeVisible();
-  return Date.now() - t0;
+  const ms = Date.now() - t0;
+  // Todos entran al Muro; las pruebas de admin parten desde su Panel como antes.
+  const panel = page.locator('.nav-item', { hasText: /^(Panel|Admin)$/ });
+  if (await panel.count()) await panel.first().click();
+  return ms;
 };
 
 // Último código de 6 dígitos enviado a `correo` desde `desde` (ms). El

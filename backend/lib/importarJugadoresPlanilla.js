@@ -4,6 +4,8 @@
 // plan sin tocar la base: deportistas que se crean, fichas que se completan
 // (solo campos vacíos), apoderados (uno por RUT aunque se repita) que se
 // crean o se reutilizan, y filas omitidas.
+// También acepta la planilla simple de carga masiva: Nombre, RUT, Nacimiento,
+// Nombre apoderado, RUT apoderado, Correo apoderado (sin fecha de ingreso).
 
 const { rutValido, normalizarRut, dividirNombre } = require('./importarPagosPlanilla');
 const { categoriaPorNacimiento } = require('./categoriaPorEdad');
@@ -57,13 +59,25 @@ const parsearIngreso = (texto) => {
   return /^\d{4}$/.test(t) ? iso(anio, 1) : null;
 };
 
+const correoValido = (correo) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(correo || ''));
 const esPlaceholder = (correo) => /@actualizar\.local$/i.test(String(correo || ''));
 const nombreCompleto = (j) => [j.nombres, j.apellido_paterno, j.apellido_materno].filter(Boolean).join(' ');
+
+// Fila simple (columna 5 = RUT apoderado) o la del formulario (columna 5 = nombre apoderado).
+const columnasDeFila = (c) => {
+  if (rutValido(normalizarRut(c[4]))) {
+    const [nombre, rutTexto, nacTexto, nombreApo, rutApoTexto, correoApo] = c;
+    return { nombre, rutTexto, nacTexto, ingTexto: '', nombreApo, rutApoTexto, correoApo: String(correoApo || '').trim().toLowerCase() };
+  }
+  const [nombre, rutTexto, nacTexto, ingTexto, nombreApo, rutApoTexto] = c;
+  return { nombre, rutTexto, nacTexto, ingTexto, nombreApo, rutApoTexto, correoApo: '' };
+};
 
 const planificarImportacionJugadores = ({ texto = '', jugadores = [], cuentas = [], rama = null, hoy = new Date() } = {}) => {
   const filas = String(texto || '').split(/\r?\n/).map((l) => l.split('\t').map((c) => c.trim()));
   const jugadorPorRut = new Map(jugadores.map((j) => [normalizarRut(j.rut_jugador), j]));
   const cuentaPorRut = new Map(cuentas.map((c) => [normalizarRut(c.rut), c]));
+  const rutPorCorreo = new Map(cuentas.filter((c) => c.correo).map((c) => [String(c.correo).trim().toLowerCase(), normalizarRut(c.rut)]));
   const crear = [];
   const completar = [];
   const yaEstaban = [];
@@ -76,7 +90,7 @@ const planificarImportacionJugadores = ({ texto = '', jugadores = [], cuentas = 
     const fila = i + 1;
     if (!c.some(Boolean)) return;
     if (i === 0 && /nombre/i.test(c[0]) && /rut/i.test(c[1] || '')) return; // encabezado
-    const [nombre, rutTexto, nacTexto, ingTexto, nombreApo, rutApoTexto] = c;
+    const { nombre, rutTexto, nacTexto, ingTexto, nombreApo, rutApoTexto, correoApo } = columnasDeFila(c);
     const rut = normalizarRut(rutTexto);
     if (!nombre) { omitidos.push({ fila, nombre: '', rut: rutTexto, motivo: 'sin nombre' }); return; }
     if (!rutValido(rut)) { omitidos.push({ fila, nombre, rut: rutTexto, motivo: 'RUT del jugador inválido' }); return; }
@@ -102,10 +116,13 @@ const planificarImportacionJugadores = ({ texto = '', jugadores = [], cuentas = 
       if (nombreApo) apoderado.variantes.add(nombreApo);
       if (!apoderado.nombre && nombreApo) apoderado.nombre = nombreApo;
       apoderado.hijos.push(nombre);
+      if (correoApo && !correoValido(correoApo)) avisos.push(`correo del apoderado inválido ("${correoApo}")`);
+      else if (correoApo && rutPorCorreo.has(correoApo) && rutPorCorreo.get(correoApo) !== rutApo) avisos.push(`el correo ${correoApo} ya es de otra cuenta`);
+      else if (correoApo && !apoderado.correo) { apoderado.correo = correoApo; rutPorCorreo.set(correoApo, rutApo); }
     }
     const rut_apoderado = apoderado ? (apoderado.cuenta?.rut || apoderado.rut) : null;
     const correoCuenta = apoderado?.cuenta?.correo;
-    const correo_apoderado = correoCuenta && !esPlaceholder(correoCuenta) ? correoCuenta : null;
+    const correo_apoderado = correoCuenta && !esPlaceholder(correoCuenta) ? correoCuenta : (apoderado?.correo || null);
 
     const existente = jugadorPorRut.get(rut);
     if (!existente) {
@@ -148,11 +165,14 @@ const planificarImportacionJugadores = ({ texto = '', jugadores = [], cuentas = 
 
   const listaApoderados = [...apoderados.values()].map((a) => ({
     rut: a.rut,
+    correo: a.correo || null,
+    // Cuenta existente sin correo real: se completa con el de la planilla.
+    completarCorreo: Boolean(a.cuenta && a.correo && (!a.cuenta.correo || esPlaceholder(a.cuenta.correo))),
     nombre: a.cuenta ? nombreCompleto(a.cuenta) || a.nombre : a.nombre,
     existe: Boolean(a.cuenta),
     variantes: [...a.variantes],
     hijos: a.hijos,
-    cuenta: a.cuenta ? null : { rut: a.rut, ...dividirNombre(a.nombre) },
+    cuenta: a.cuenta ? null : { rut: a.rut, correo: a.correo || null, ...dividirNombre(a.nombre) },
   }));
   const crearApoderados = listaApoderados.filter((a) => !a.existe);
 
@@ -171,6 +191,7 @@ const planificarImportacionJugadores = ({ texto = '', jugadores = [], cuentas = 
       conflictos: conflictos.length,
       apoderados: listaApoderados.length,
       crearApoderados: crearApoderados.length,
+      completarCorreos: listaApoderados.filter((a) => a.completarCorreo).length,
     },
   };
 };

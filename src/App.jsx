@@ -582,7 +582,7 @@ function App() {
             // Mi Cuenta (detalle de lo adeudado) nunca es la pantalla de entrada:
             // la familia parte en el Muro, que solo muestra el aviso pequeño.
             const pantallaEntrada = pantallaGuardada === 'perfil' ? 'comunicaciones' : pantallaGuardada;
-            setPantallaActiva(pantallaEntrada || (rolNormalizado === 'super_admin' ? 'admin_dashboard' : 'comunicaciones'));
+            setPantallaActiva(pantallaEntrada || 'comunicaciones');
             setSesionToken(sesion.token || null);
             api.setAuthToken(sesion.token || null);
           }
@@ -2016,14 +2016,8 @@ function App() {
       });
     }
 
-    // Determinar pantalla activa según rol
-    let pantallaActiva = 'comunicaciones';
-    if(perfilNormalizado === 'mesa') pantallaActiva = 'scoreboard_live';
-    else if(perfilNormalizado === 'admin' || perfilNormalizado === 'super_admin') pantallaActiva = 'admin_dashboard';
-    else if(perfilNormalizado === 'staff') pantallaActiva = 'asistencia_staff'; 
-    else if(perfilNormalizado === 'visita' && usuarioNormalizado.id_torneo) pantallaActiva = 'comunicaciones';
-    else if(perfilNormalizado === 'jugador' || perfilNormalizado === 'visita') pantallaActiva = 'jugador';
-    
+    // Todos los perfiles entran al Muro (pedido del club, dic-2026).
+    const pantallaActiva = 'comunicaciones';
     setPantallaActiva(pantallaActiva);
     
     // Guardar sesión inmediatamente para todos los usuarios (sin requerimiento de contraseña en siguiente acceso)

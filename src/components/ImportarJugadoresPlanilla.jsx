@@ -1,9 +1,29 @@
 import { useState } from 'react';
-import { RefreshCcw, UserPlus } from 'lucide-react';
+import { Download, RefreshCcw, Upload, UserPlus } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import { RAMAS_DISPONIBLES } from '../utils/categoriasDeportivas';
+import { leerPrimeraHojaXlsx } from '../utils/leerXlsx';
+
+const COLUMNAS_PLANTILLA = ['Nombre jugador', 'RUT jugador', 'Fecha nacimiento', 'Nombre apoderado', 'RUT apoderado', 'Correo apoderado'];
+
+// Plantilla CSV con ";" (Excel en español la abre en columnas); solo encabezados.
+const descargarPlantilla = () => {
+  const csv = `\uFEFF${COLUMNAS_PLANTILLA.join(';')}\n`;
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: 'plantilla-carga-deportistas.csv' });
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+// .xlsx o .csv → filas separadas por tabulador (lo mismo que pegar desde Excel).
+const leerArchivo = async (file) => {
+  if (/\.xlsx$/i.test(file.name)) return (await leerPrimeraHojaXlsx(await file.arrayBuffer())).map((f) => f.join('\t')).join('\n');
+  const lineas = (await file.text()).replace(/^\uFEFF/, '').split(/\r?\n/);
+  const sep = lineas[0].includes(';') ? ';' : ',';
+  return lineas.map((l) => l.split(sep).map((c) => c.replace(/^"|"$/g, '').trim()).join('\t')).join('\n');
+};
 
 // Usuarios y Cuentas → Vincular apoderados (solo super admin): pega las filas
 // copiadas de la planilla "Datos jugadores" (Nombre, RUT, Nacimiento,
@@ -30,6 +50,19 @@ export default function ImportarJugadoresPlanilla({ onAplicado }) {
   const [plan, setPlan] = useState(null);
   const [cargando, setCargando] = useState(false);
 
+  const cargarArchivo = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    try {
+      setTexto(await leerArchivo(file));
+      setPlan(null);
+      showToast({ message: `Archivo "${file.name}" cargado. Revisa antes de aplicar.`, type: 'success' });
+    } catch (error) {
+      showToast({ message: error.message || 'No se pudo leer el archivo.', type: 'error' });
+    }
+  };
+
   const revisar = async () => {
     if (!texto.trim()) { showToast({ message: 'Pega las filas de la planilla.', type: 'error' }); return; }
     setCargando(true);
@@ -47,7 +80,7 @@ export default function ImportarJugadoresPlanilla({ onAplicado }) {
     const r = plan.resumen;
     const confirmado = await confirmAction({
       title: 'Importar deportistas',
-      message: `Se crearán ${r.crear} fichas de deportistas, se completarán ${r.completar} fichas existentes (solo datos vacíos) y se crearán ${r.crearApoderados} cuentas de apoderado (sin clave: activan con el código del club). ¿Continuar?`,
+      message: `Se crearán ${r.crear} fichas de deportistas, se completarán ${r.completar} fichas existentes (solo datos vacíos) y se crearán ${r.crearApoderados} cuentas de apoderado (sin clave: activan con el código del club)${r.completarCorreos ? ` y se agregará el correo a ${r.completarCorreos} cuentas que no lo tenían` : ''}. ¿Continuar?`,
       confirmText: 'Aplicar',
     });
     if (!confirmado) return;
@@ -66,21 +99,29 @@ export default function ImportarJugadoresPlanilla({ onAplicado }) {
   };
 
   const r = plan?.resumen;
-  const hayCambios = r && r.crear + r.completar + r.crearApoderados > 0;
+  const hayCambios = r && r.crear + r.completar + r.crearApoderados + (r.completarCorreos || 0) > 0;
 
   return (
     <section className="ip-card">
       <button type="button" className="ip-toggle" onClick={() => setAbierto((v) => !v)} aria-expanded={abierto}>
         <UserPlus size={18} color="var(--azul-electrico)" />
         <span>
-          <strong>Importar deportistas desde una planilla</strong>
-          <small>Crea los deportistas que falten y los vincula con su apoderado (uno por RUT, aunque tenga varios hijos).</small>
+          <strong>Carga masiva de deportistas y apoderados</strong>
+          <small>Sube un Excel o pega filas: crea los deportistas que falten y los vincula con su apoderado (uno por RUT, aunque tenga varios hijos).</small>
         </span>
       </button>
 
       {abierto && (
         <div className="ip-cuerpo">
-          <label htmlFor="ijp-texto" className="ip-label">Filas copiadas de la planilla (columnas: Nombre, RUT, Nacimiento, Ingreso, Nombre apoderado, RUT apoderado)</label>
+          <p className="ip-ayuda">Columnas: <b>{COLUMNAS_PLANTILLA.join(' · ')}</b>. También sirve la planilla del formulario (Nombre, RUT, Nacimiento, Ingreso, Nombre apoderado, RUT apoderado).</p>
+          <div className="ip-fila-url" style={{ marginBottom: 8 }}>
+            <button type="button" className="btn-secondary tc-btn" onClick={descargarPlantilla}><Download size={13} /> Descargar plantilla</button>
+            <label className="btn-secondary tc-btn" style={{ cursor: 'pointer' }}>
+              <Upload size={13} /> Subir Excel o CSV
+              <input type="file" accept=".xlsx,.csv" onChange={cargarArchivo} style={{ display: 'none' }} aria-label="Subir planilla de deportistas" />
+            </label>
+          </div>
+          <label htmlFor="ijp-texto" className="ip-label">Filas de la planilla (o pégalas desde Excel / Google Sheets)</label>
           <textarea id="ijp-texto" className="form-input" rows={6} value={texto} onChange={(e) => { setTexto(e.target.value); setPlan(null); }} placeholder="Selecciona las celdas en Excel o Google Sheets, copia y pega aquí" />
           <div className="ip-fila-url" style={{ marginTop: 8 }}>
             <select aria-label="Rama de los deportistas nuevos" className="form-input" value={rama} onChange={(e) => { setRama(e.target.value); setPlan(null); }}>
@@ -101,6 +142,7 @@ export default function ImportarJugadoresPlanilla({ onAplicado }) {
                 <div><span>Ya estaban</span><strong>{r.yaEstaban}</strong></div>
                 <div><span>Apoderados</span><strong>{r.apoderados}</strong></div>
                 <div><span>Apoderados nuevos</span><strong>{r.crearApoderados}</strong></div>
+                {r.completarCorreos > 0 && <div><span>Correos a completar</span><strong>{r.completarCorreos}</strong></div>}
                 <div><span>Omitidos</span><strong>{r.omitidos}</strong></div>
               </div>
 
@@ -119,7 +161,7 @@ export default function ImportarJugadoresPlanilla({ onAplicado }) {
                 titulo="Apoderados (uno por RUT)"
                 items={plan.apoderados}
                 abierta
-                render={(a) => <><b>{a.nombre}</b> · {a.rut} · {a.existe ? 'cuenta existente' : 'cuenta nueva'} · {a.hijos.length > 1 ? `${a.hijos.length} hijos` : '1 hijo'}{a.variantes.length > 1 ? ` · escrito como: ${a.variantes.join(' / ')}` : ''}</>}
+                render={(a) => <><b>{a.nombre}</b> · {a.rut}{a.correo ? ` · ${a.correo}` : ''} · {a.existe ? (a.completarCorreo ? 'cuenta existente (se agrega correo)' : 'cuenta existente') : 'cuenta nueva'} · {a.hijos.length > 1 ? `${a.hijos.length} hijos` : '1 hijo'}{a.variantes.length > 1 ? ` · escrito como: ${a.variantes.join(' / ')}` : ''}</>}
               />
               <Lista
                 titulo="Apoderado distinto al registrado (no se cambia)"

@@ -929,7 +929,6 @@ function SuperAdminPanel({
     { value: 'directiva', label: 'Directiva' },
     { value: 'jugador', label: 'Deportista' },
     { value: 'staff', label: 'Staff' },
-    { value: 'mesa', label: 'Mesa' },
     { value: 'visita', label: 'Invitado / Visita' },
     { value: 'admin', label: 'Admin' },
     { value: 'super_admin', label: 'Super Admin' },
