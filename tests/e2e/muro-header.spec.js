@@ -46,4 +46,12 @@ test('pestañas fijas bajo el header y header que se contrae al bajar', async ({
   await page.waitForTimeout(400);
   expect((await header.boundingBox()).height).toBeCloseTo(altoNormal, 0);
   await page.screenshot({ path: 'test-results/muro-header-normal.png' });
+
+  // Partidos muestra solo partidos y resultados; cumpleaños, horario y staff quedan en Noticias.
+  await expect(page.getByRole('region', { name: 'Cumpleaños del club' })).toBeVisible();
+  await pestanas.getByRole('button', { name: 'Partidos' }).click();
+  await expect(page.getByRole('region', { name: 'Cumpleaños del club' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /STAFF TÉCNICO/ })).toHaveCount(0);
+  await pestanas.getByRole('button', { name: 'Noticias' }).click();
+  await expect(page.getByRole('region', { name: 'Cumpleaños del club' })).toBeVisible();
 });

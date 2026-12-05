@@ -1741,9 +1741,9 @@ export const torneosAPI = {
     return handleResponse(response);
   },
   // Sesión de participante (club + RUT): token propio del torneo, aparte del login del club.
-  acceso: async (id, club, rut) => {
+  acceso: async (id, club, rut, clave) => {
     const response = await apiFetch(`${API_BASE_URL}/torneos/${id}/acceso`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ club, rut }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ club, rut, ...(clave ? { clave } : {}) }),
     });
     return handleResponse(response);
   },

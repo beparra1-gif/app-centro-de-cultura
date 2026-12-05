@@ -3,7 +3,7 @@
 // el staff vota el quinteto ideal y agrega a alguien a su planilla.
 // Equipos, planillas y el partido se cargan directo en la BD local.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, PASSWORD_PRUEBA, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const dv = (cuerpo) => {
@@ -157,6 +157,21 @@ const entrarAlTorneo = async (page, rutPersona) => {
 test('un RUT que no está en la planilla no entra', async ({ page }) => {
   await entrarAlTorneo(page, RIVAL.rut);
   await expect(page.getByText(/no está en el plantel de ese club/)).toBeVisible();
+});
+
+test('el super admin entra a cualquier club con su contraseña, y el logo de arriba es el del club', async ({ page }) => {
+  await entrarAlTorneo(page, CUENTAS.super_admin.rut);
+  await expect(page.getByText('Ingresa tu contraseña de la app del club.')).toBeVisible();
+  await expect(page.locator('.home-brand-logo-only').getByAltText(/Cultura/i)).toHaveCount(0);
+  await page.getByLabel('Contraseña de super admin').fill('mala-clave');
+  await page.getByRole('button', { name: 'Entrar al torneo' }).click();
+  await expect(page.getByText('Contraseña incorrecta.')).toBeVisible();
+  await page.getByLabel('Contraseña de super admin').fill(PASSWORD_PRUEBA);
+  await page.getByRole('button', { name: 'Entrar al torneo' }).click();
+  const muro = page.locator('.tm-muro');
+  await expect(muro.locator('.tm-cabecera-club')).toContainText('E2E Leonas');
+  await muro.getByRole('tab', { name: /Mi equipo/ }).click();
+  await expect(muro.getByText(STAFF.nombre)).toBeVisible();
 });
 
 test('la jugadora entra con club + RUT, ve su partido, pronostica y ve su plantel sin RUT', async ({ page }) => {

@@ -368,9 +368,11 @@ function PublicFacadePanel({
     }
     setEntrandoTorneo(true);
     try {
-      const acceso = await api.torneosAPI.acceso(torneoPortada.id_torneo, accesoTorneo.club, accesoTorneo.rut);
+      const acceso = await api.torneosAPI.acceso(torneoPortada.id_torneo, accesoTorneo.club, accesoTorneo.rut, accesoTorneo.clave);
       ingresarATorneo({ torneo: torneoPortada, nombre: acceso.nombre, acceso });
     } catch (error) {
+      // RUT de super admin: entra a cualquier club, pero pide su contraseña.
+      if (error.code === 'REQUIERE_CLAVE') setAccesoTorneo((a) => ({ ...a, pideClave: true }));
       showToast({ message: error.message || 'No se pudo ingresar.', type: 'error' });
     } finally {
       setEntrandoTorneo(false);
@@ -414,7 +416,9 @@ function PublicFacadePanel({
             <span className="hero-badge" style={{ borderRadius: 'var(--radius-pill)', padding: '7px 16px', fontWeight: '800', display: 'inline-flex', alignItems: 'center' }}>
               Portal Oficial
             </span>
-            <LogoAvatar nombre="Centro de Cultura Física" logoUrl="/logos/club-logo.png" tipo="club" size={96} borderRadius="999px" className="home-brand-logo-only" style={{ display: 'flex', margin: '0 auto' }} />
+            {tipoLoginSeleccionado === 'invitado' && clubElegido
+              ? <LogoAvatar nombre={clubElegido.nombre_equipo} logoUrl={clubElegido.logo_url} tipo="club" size={112} borderRadius="18px" objectFit="contain" className="home-brand-logo-only" style={{ display: 'flex', margin: '0 auto', ...(clubElegido.logo_url ? { border: 'none', background: 'transparent', boxShadow: 'none' } : {}) }} />
+              : <LogoAvatar nombre="Centro de Cultura Física" logoUrl="/logos/club-logo.png" tipo="club" size={96} borderRadius="999px" className="home-brand-logo-only" style={{ display: 'flex', margin: '0 auto' }} />}
           </div>
 
           {!mostrarFormularioLogin ? (
@@ -474,17 +478,22 @@ function PublicFacadePanel({
               ) : (
                 <>
                   <div className="acceso-club-elegido" style={estiloTema(temaClub)}>
-                    <LogoAvatar nombre={clubElegido.nombre_equipo} logoUrl={clubElegido.logo_url} tipo="club" size={72} borderRadius="18px" />
                     <strong>{clubElegido.nombre_equipo}</strong>
                     <span>{torneoPortada.nombre_torneo}</span>
                   </div>
                   <div className="input-group-login mt-15">
                     <User size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
-                    <input type="text" autoComplete="off" placeholder="Tu RUT (ej. 12.345.678-5)" aria-label="Tu RUT" value={accesoTorneo.rut} onChange={(e) => setAccesoTorneo((a) => ({ ...a, rut: e.target.value }))} required autoFocus />
+                    <input type="text" autoComplete="off" placeholder="Tu RUT (ej. 12.345.678-5)" aria-label="Tu RUT" value={accesoTorneo.rut} onChange={(e) => setAccesoTorneo((a) => ({ ...a, rut: e.target.value, pideClave: false, clave: '' }))} required autoFocus />
                   </div>
+                  {accesoTorneo.pideClave && (
+                    <div className="input-group-login mt-10">
+                      <Lock size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
+                      <input type="password" autoComplete="current-password" placeholder="Contraseña de super admin" aria-label="Contraseña de super admin" value={accesoTorneo.clave || ''} onChange={(e) => setAccesoTorneo((a) => ({ ...a, clave: e.target.value }))} required autoFocus />
+                    </div>
+                  )}
                   <p className="acceso-codigo-ayuda" style={{ marginTop: '8px' }}>Entras si tu RUT está en la planilla de tu club. Si no apareces, pídele a tu entrenador que te agregue.</p>
                   <button type="submit" className="btn-electric mt-15 acceso-club-entrar" style={estiloTema(temaClub)} disabled={entrandoTorneo}>{entrandoTorneo ? 'Verificando…' : 'Entrar al torneo'}</button>
-                  <button type="button" className="btn-volver-texto mt-10" onClick={() => setAccesoTorneo((a) => ({ ...a, club: '', rut: '' }))}>
+                  <button type="button" className="btn-volver-texto mt-10" onClick={() => setAccesoTorneo((a) => ({ ...a, club: '', rut: '', clave: '', pideClave: false }))}>
                     <ChevronLeft size={16} /> Cambiar de club
                   </button>
                 </>

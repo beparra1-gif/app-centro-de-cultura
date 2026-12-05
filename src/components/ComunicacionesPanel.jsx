@@ -507,7 +507,9 @@ function ComunicacionesPanel({
         </div>
       </nav>
 
-      {/* En todos los perfiles los cumpleaños van primero. */}
+      {/* Partidos muestra solo partidos y resultados; lo demás va en Noticias.
+          En todos los perfiles los cumpleaños van primero. */}
+      {vistaMuro === 'noticias' && (<>
       <MuroCumpleanos />
 
       {avisoPago}
@@ -523,6 +525,7 @@ function ComunicacionesPanel({
       <MuroStaffTecnico />
 
       <MuroHorarioEntrenamientos />
+      </>)}
 
       {vistaMuro === 'noticias' ? (
         <>

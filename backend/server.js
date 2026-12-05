@@ -38,7 +38,8 @@ const secretoTorneo = () => {
   if (!base) throw new Error('Falta JWT_SECRET en variables de entorno.');
   return `${base}:torneo-participante`;
 };
-const firmarTokenTorneo = (idTorneo, rut) => jwt.sign({ t: Number(idTorneo), rut }, secretoTorneo(), { expiresIn: '10d' });
+// sa: club que eligió el super admin (entra a cualquier club como staff).
+const firmarTokenTorneo = (idTorneo, rut, clubSuperAdmin) => jwt.sign({ t: Number(idTorneo), rut, ...(clubSuperAdmin ? { sa: clubSuperAdmin } : {}) }, secretoTorneo(), { expiresIn: '10d' });
 
 // Participaciones vigentes de ese RUT en el torneo (puede ser staff de varias categorías).
 const participacionesDe = async (idTorneo, rut) => (await pool.query(
@@ -48,6 +49,22 @@ const participacionesDe = async (idTorneo, rut) => (await pool.query(
    WHERE p.id_torneo = $1 AND p.rut = $2 ORDER BY e.categoria`,
   [idTorneo, rut]
 )).rows;
+
+// El super admin no está en ningún plantel: se le da el rol de staff en todos
+// los equipos (categorías) de ese club dentro del torneo.
+const participacionesSuperAdmin = async (idTorneo, rut, club) => (await pool.query(
+  `SELECT NULL::int AS id, 'staff' AS tipo, 'Super admin' AS nombre, $2::text AS rut, NULL AS numero, '' AS posicion,
+          e.id_equipo, e.nombre_equipo, e.categoria, e.logo_url, e.color_primario, e.color_secundario
+   FROM torneo_equipos e WHERE e.id_torneo = $1 AND LOWER(TRIM(e.nombre_equipo)) = $3 ORDER BY e.categoria`,
+  [idTorneo, rut, String(club || '').trim().toLowerCase()]
+)).rows;
+
+const cuentaSuperAdminActiva = async (rut) => {
+  const cuenta = await obtenerCuentaPorRutNormalizado(rut);
+  const rol = String(cuenta?.rol || '').toLowerCase();
+  const activa = !cuenta?.estado || String(cuenta.estado).toLowerCase() === 'activo';
+  return cuenta && activa && (rol === 'super_admin' || rol === 'superadmin') ? cuenta : null;
+};
 
 const leerTokenTorneo = (req) => {
   const [scheme, token] = String(req.headers['x-torneo-token'] || req.headers.authorization || '').split(' ');
@@ -64,7 +81,9 @@ const authTorneo = async (req, res, next) => {
     return res.status(403).json({ error: 'Ingresa al torneo con tu club y RUT.' });
   }
   try {
-    const participaciones = await participacionesDe(req.params.id, payload.rut);
+    const participaciones = payload.sa
+      ? ((await cuentaSuperAdminActiva(payload.rut)) ? await participacionesSuperAdmin(req.params.id, payload.rut, payload.sa) : [])
+      : await participacionesDe(req.params.id, payload.rut);
     if (participaciones.length === 0) return res.status(403).json({ error: 'Ya no estás inscrito en este torneo.' });
     req.participante = { rut: payload.rut, participaciones };
     return next();
@@ -12274,6 +12293,17 @@ app.post('/api/torneos/:id/acceso', accesoTorneoRateLimiter, async (req, res) =>
     if (!torneo) return res.status(404).json({ error: 'Torneo no encontrado.' });
     const participaciones = (await participacionesDe(req.params.id, rut))
       .filter((p) => p.nombre_equipo.trim().toLowerCase() === club);
+    // Super admin: entra a cualquier club, pero con su contraseña de la app
+    // (solo el RUT sería adivinable y daría control del plantel de todos).
+    const superAdmin = participaciones.length === 0 ? await cuentaSuperAdminActiva(rut) : null;
+    if (superAdmin) {
+      const clave = String(req.body?.clave || '');
+      if (!clave) return res.status(403).json({ error: 'Ingresa tu contraseña de la app del club.', code: 'REQUIERE_CLAVE' });
+      if (!(await verifyPassword(clave, superAdmin.password)).valid) return res.status(403).json({ error: 'Contraseña incorrecta.', code: 'REQUIERE_CLAVE' });
+      const comoStaff = await participacionesSuperAdmin(req.params.id, rut, club);
+      if (comoStaff.length === 0) return res.status(404).json({ error: 'Ese club no está en el torneo.' });
+      return res.json({ token: firmarTokenTorneo(req.params.id, rut, club), nombre: 'Super admin', participaciones: comoStaff });
+    }
     if (participaciones.length === 0) {
       return res.status(403).json({ error: 'Ese RUT no está en el plantel de ese club. Pide a tu entrenador o al club que te agregue.' });
     }
