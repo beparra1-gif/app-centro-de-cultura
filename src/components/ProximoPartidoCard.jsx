@@ -1,4 +1,4 @@
-import { CalendarDays, CirclePlay, Clock, Edit2, MapPin, Trash2, Users } from 'lucide-react';
+import { CalendarDays, CirclePlay, Clock, Edit2, MapPin, Trash2, Trophy, Users } from 'lucide-react';
 import LogoAvatar from './LogoAvatar';
 import { partesFechaCalendario } from '../utils/fechas';
 import { absolutizarLogoUrl } from '../utils/logoResolver';
@@ -22,7 +22,7 @@ const conProtocolo = (url) => (/^https?:\/\//i.test(url) ? url : `https://${url}
 // resultado (logos grandes sin marco); luego el admin lo edita y pasa a ser
 // un resultado normal. Si tiene enlace de YouTube, el botón abre la
 // transmisión (en el teléfono abre la app de YouTube).
-export default function ProximoPartidoCard({ partido, puedeEditar = false, onEditar, onBorrar }) {
+export default function ProximoPartidoCard({ partido, puedeEditar = false, onEditar, onCargarResultado, onBorrar }) {
   const femenina = String(partido.rama || '').toLowerCase().includes('femen');
   const enlace = esEnlaceYoutube(partido.linkTransmision) ? conProtocolo(partido.linkTransmision.trim()) : '';
   return (
@@ -66,7 +66,8 @@ export default function ProximoPartidoCard({ partido, puedeEditar = false, onEdi
         <footer className="pp-admin">
           {partido.audienciaTexto && <span><Users size={14} aria-hidden="true" /> {partido.audienciaTexto}</span>}
           <div>
-            <button type="button" className="btn-secondary tc-btn" onClick={() => onEditar?.(partido)}><Edit2 size={14} /> Cargar resultado / editar</button>
+            {onCargarResultado && <button type="button" className="btn-electric tc-btn" onClick={() => onCargarResultado(partido)}><Trophy size={14} /> Cargar resultado</button>}
+            <button type="button" className="btn-secondary tc-btn" onClick={() => onEditar?.(partido)}><Edit2 size={14} /> Editar partido</button>
             <button type="button" className="btn-secondary tc-btn" onClick={() => onBorrar?.(partido.id)} aria-label="Borrar partido"><Trash2 size={14} /></button>
           </div>
         </footer>

@@ -74,7 +74,7 @@ test('se puede dirigir a toda la rama o a varias categorías', async ({ request,
 
 test('la familia ve la tarjeta de próximo partido en el Muro', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.apoderado.rut);
-  await page.getByRole('button', { name: 'Resultados' }).first().click();
+  await page.getByRole('navigation', { name: 'Secciones del Muro' }).getByRole('button', { name: 'Partidos' }).click();
   const tarjeta = page.getByRole('article', { name: `Próximo partido contra ${RIVAL}` });
   await expect(tarjeta).toContainText('15:00 hrs');
   await expect(tarjeta).toContainText('Gimnasio CCF');
@@ -91,23 +91,44 @@ test('después se carga el resultado por cuartos y la familia ve quién ganó ca
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Resultados' }).first().click();
   await expect(page.getByPlaceholder('Nombre equipo visitante')).toHaveCount(0);
-  await page.getByRole('article', { name: `Próximo partido contra ${RIVAL}` }).getByRole('button', { name: /Cargar resultado/ }).click();
-  await page.getByRole('radio', { name: 'Resultado final' }).click();
+  const tarjeta = page.getByRole('article', { name: `Próximo partido contra ${RIVAL}` });
+  // Botones separados: "Editar partido" abre el formulario completo, "Cargar resultado" solo el marcador.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({ content: '.bottom-nav, nav { display: none !important; }' });
+  await tarjeta.locator('.pp-admin').screenshot({ path: 'test-results/botones-partido.png' });
+  await tarjeta.getByRole('button', { name: 'Editar partido' }).click();
+  await expect(page.getByPlaceholder('Ej: Gimnasio CCF')).toHaveValue('Gimnasio CCF');
+  await page.locator('.rf-vista').screenshot({ path: 'test-results/vista-previa-partido.png' });
+  await page.getByRole('button', { name: 'Cerrar formulario' }).click();
+  await tarjeta.getByRole('button', { name: 'Cargar resultado' }).click();
+  const ventana = page.getByRole('dialog', { name: 'Cargar resultado' });
+  await expect(ventana.getByPlaceholder('Ej: Gimnasio CCF')).toHaveCount(0);
   const cuartos = [[15, 10], [20, 12], [10, 14], [16, 12]];
   for (const [i, [l, v]] of cuartos.entries()) {
-    await page.getByLabel(`Centro de Cultura Física cuarto ${i + 1}`).fill(String(l));
-    await page.getByLabel(`${RIVAL} cuarto ${i + 1}`).fill(String(v));
+    await ventana.getByLabel(`Centro de Cultura Física cuarto ${i + 1}`).fill(String(l));
+    await ventana.getByLabel(`${RIVAL} cuarto ${i + 1}`).fill(String(v));
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ventana.screenshot({ path: 'test-results/cargar-resultado.png' });
+  // Un total que no calza con los cuartos no se guarda.
+  await ventana.getByLabel(RIVAL, { exact: true }).fill('50');
+  await ventana.getByLabel('Centro de Cultura Física', { exact: true }).fill('61');
+  await ventana.getByRole('button', { name: 'Guardar resultado' }).click();
+  await expect(page.getByText(/Los cuartos suman 61 – 48/)).toBeVisible();
   // Sin total escrito: se usa la suma de los cuartos.
-  await page.getByRole('button', { name: 'Guardar resultado' }).click();
-  await expect(page.getByText(/Resultado actualizado/)).toBeVisible({ timeout: 10000 });
+  await ventana.getByLabel(RIVAL, { exact: true }).fill('');
+  await ventana.getByLabel('Centro de Cultura Física', { exact: true }).fill('');
+  await ventana.getByRole('button', { name: 'Guardar resultado' }).click();
+  await expect(page.getByText(/Resultado cargado: Centro de Cultura Física 61 – 48/)).toBeVisible({ timeout: 10000 });
+  await expect(ventana).toHaveCount(0);
+  await expect(page.locator('.rc-cuartos').filter({ hasText: RIVAL })).toContainText('Ganamos 3 cuartos');
   const { rows: [p] } = await pool.query('SELECT estado_juego, pts_local, pts_visitante, cuartos FROM partidos_live WHERE equipo_visitante = $1', [RIVAL]);
   expect(p).toMatchObject({ estado_juego: 'finalizado', pts_local: 61, pts_visitante: 48 });
   expect(p.cuartos).toEqual(cuartos.map(([l, v]) => ({ l, v })));
 
   page = await (await browser.newContext()).newPage(); // sesión aparte para la familia
   await iniciarSesion(page, CUENTAS.apoderado.rut);
-  await page.getByRole('button', { name: 'Resultados' }).first().click();
+  await page.getByRole('navigation', { name: 'Secciones del Muro' }).getByRole('button', { name: 'Partidos' }).click();
   const caja = page.locator('.rc-cuartos').filter({ hasText: RIVAL });
   await expect(caja).toContainText('Ganamos 3 cuartos');
   await expect(caja.locator('td.rc-gana')).toHaveCount(3);
@@ -134,4 +155,25 @@ test('el club puede jugar de visita: intercambiar deja nuestro logo del lado vis
   const { rows } = await pool.query('SELECT equipo_visitante, logo_visitante_url FROM partidos_live WHERE equipo_local = $1', [LOCAL_RIVAL]);
   expect(rows[0]).toMatchObject({ equipo_visitante: 'Centro de Cultura Física' });
   expect(rows[0].logo_visitante_url).toContain('club-logo.png');
+});
+
+test('un partido entre otros clubes se publica igual según la audiencia elegida', async ({ page }) => {
+  const OTRO = 'E2E Otro Club';
+  const base = { equipo_visitante: OTRO, rama: 'Masculina', categoria: 'SUB-13', fecha_hora: '2099-12-02', estado_juego: 'finalizado', pts_local: 50, pts_visitante: 41 };
+  // Publicado desde el formulario (con audiencia) y uno del fixture de un torneo (sin audiencia).
+  await pool.query(
+    `INSERT INTO partidos_live (equipo_local, equipo_visitante, rama, categoria, fecha_hora, estado_juego, pts_local, pts_visitante, audiencia, cuartos)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'{"tipo":"todos"}', '[{"l":20,"v":10},{"l":30,"v":31}]'), ($9,$2,$3,$4,$5,$6,$7,$8,NULL,NULL)`,
+    [LOCAL_RIVAL, ...Object.values(base), `${LOCAL_RIVAL} Fixture`]
+  );
+  try {
+    await iniciarSesion(page, CUENTAS.apoderado.rut);
+    await page.getByRole('navigation', { name: 'Secciones del Muro' }).getByRole('button', { name: 'Partidos' }).click();
+    await expect(page.getByText(`GANA ${LOCAL_RIVAL.toUpperCase()} POR 9`)).toBeVisible();
+    await expect(page.locator('.rc-cuartos').filter({ hasText: OTRO })).toContainText(`${LOCAL_RIVAL} 1 · ${OTRO} 1`);
+    await expect(page.getByText(/GANAMOS POR 9|PERDIMOS POR 9/)).toHaveCount(0);
+    await expect(page.getByText(`${LOCAL_RIVAL} Fixture`)).toHaveCount(0);
+  } finally {
+    await pool.query('DELETE FROM partidos_live WHERE equipo_visitante = $1', [OTRO]);
+  }
 });

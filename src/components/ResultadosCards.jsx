@@ -1,4 +1,4 @@
-import { CalendarDays, Heart, Edit2, Trash2, MapPin, ThumbsUp, Frown, Check, X, Venus, Mars } from 'lucide-react';
+import { CalendarDays, Heart, Edit2, Trash2, MapPin, ThumbsUp, Frown, Check, X, Venus, Mars, Trophy } from 'lucide-react';
 import { useState } from 'react';
 import LogoAvatar from './LogoAvatar';
 import ProximoPartidoCard from './ProximoPartidoCard';
@@ -30,12 +30,16 @@ function CuartosResultado({ partido, colorRama }) {
           {fila(partido.nombreRival, 'rival', 'rc-gana-rival')}
         </tbody>
       </table>
-      <p className="rc-cuartos-nota">Ganamos {ganados} {ganados === 1 ? 'cuarto' : 'cuartos'} · {partido.nombreRival} {perdidos}</p>
+      <p className="rc-cuartos-nota">
+        {partido.juegaClub === false
+          ? `${partido.equipoLocalNombre} ${ganados} · ${partido.nombreRival} ${perdidos} (cuartos ganados)`
+          : `Ganamos ${ganados} ${ganados === 1 ? 'cuarto' : 'cuartos'} · ${partido.nombreRival} ${perdidos}`}
+      </p>
     </div>
   );
 }
 
-export default function ResultadosCards({ partidos, puedeEditar = false, onEditar, onBorrar, diseño = 'clasico' }) {
+export default function ResultadosCards({ partidos, puedeEditar = false, onEditar, onCargarResultado, onBorrar, diseño = 'clasico' }) {
   const frasesVictoria = ['Tremendo triunfo', 'La casa se respeta', 'Que partidazo jugamos'];
   const frasesDerrota = ['A levantar cabeza para el próximo', 'Aprender de los errores y seguir', 'No bajamos los brazos'];
   const [reacciones, setReacciones] = useState({});
@@ -58,7 +62,7 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
 
   return partidos.map((partido) => {
     if (partido.proximo) {
-      return <ProximoPartidoCard key={partido.id} partido={partido} puedeEditar={puedeEditar} onEditar={onEditar} onBorrar={onBorrar} />;
+      return <ProximoPartidoCard key={partido.id} partido={partido} puedeEditar={puedeEditar} onEditar={onEditar} onCargarResultado={onCargarResultado} onBorrar={onBorrar} />;
     }
     const esVictoria = partido.miEquipo > partido.rival;
     const esEmpate = partido.miEquipo === partido.rival;
@@ -71,8 +75,10 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
     if (diseño === 'clasico') {
       const estaGanando = partido.miEquipo > partido.rival;
       const esEmpate = partido.miEquipo === partido.rival;
-      const colorResultado = estaGanando ? '#10b981' : esEmpate ? '#6366f1' : '#ef4444';
-      const textResultado = estaGanando ? 'GANAMOS' : esEmpate ? 'EMPATE' : 'PERDIMOS';
+      // Partido entre otros clubes: resultado neutro (gana X), sin "ganamos/perdimos".
+      const neutral = partido.juegaClub === false;
+      const colorResultado = neutral ? colorBorde(partido) : estaGanando ? '#10b981' : esEmpate ? '#6366f1' : '#ef4444';
+      const textResultado = esEmpate ? 'EMPATE' : neutral ? `GANA ${(estaGanando ? partido.equipoLocalNombre : partido.nombreRival).toUpperCase()}` : estaGanando ? 'GANAMOS' : 'PERDIMOS';
       
       return (
         <div key={partido.id} style={{ 
@@ -234,7 +240,7 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
               {textResultado} {!esEmpate && `POR ${Math.abs(partido.miEquipo - partido.rival)}`}
             </div>
             <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--texto-secundario)', fontStyle: 'italic' }}>
-              {frase}
+              {neutral ? 'Resultado del partido' : frase}
             </div>
           </div>
 
@@ -344,7 +350,13 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
             {/* Botones Admin - Editar/Borrar */}
             {puedeEditar && (
               <div style={{ display: 'flex', gap: '6px' }}>
+                {onCargarResultado && (
+                  <button type="button" className="btn-secondary tc-btn rc-btn-marcador" onClick={() => onCargarResultado(partido)}>
+                    <Trophy size={13} strokeWidth={1.8} /> Resultado
+                  </button>
+                )}
                 <button
+                  aria-label="Editar partido"
                   onClick={() => onEditar?.(partido)}
                   style={{
                     background: 'transparent',

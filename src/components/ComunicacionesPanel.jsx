@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ShieldAlert, MessageCircle, Trophy, BarChart3, Heart, ThumbsUp, Frown, PartyPopper, ClipboardList, AlertTriangle, Megaphone, Check, X, BarChart2 } from 'lucide-react';
+import { ShieldAlert, MessageCircle, Trophy, Heart, ThumbsUp, Frown, PartyPopper, ClipboardList, AlertTriangle, Megaphone, Check, X, BarChart2 } from 'lucide-react';
 import { nextId } from '../utils/runtimeId';
 import { showToast } from '../utils/toast';
 import * as api from '../api/client';
@@ -495,6 +495,18 @@ function ComunicacionesPanel({
 
   return (
     <div className="mt-20">
+      {/* Pestañas arriba y fijas bajo el header al hacer scroll. */}
+      <nav className="scroll-horizontal-menu muro-pestanas" aria-label="Secciones del Muro">
+        <div className="segment-control">
+          <button type="button" className={`segment-btn ${vistaMuro === 'noticias' ? 'active' : ''}`} onClick={() => setVistaMuro('noticias')}>
+            <MessageCircle size={18} color="var(--gris-secundario)" strokeWidth={1.5} /> Noticias
+          </button>
+          <button type="button" className={`segment-btn ${vistaMuro === 'resultados' ? 'active' : ''}`} onClick={() => setVistaMuro('resultados')}>
+            <Trophy size={18} color="var(--gris-secundario)" strokeWidth={1.5} /> Partidos
+          </button>
+        </div>
+      </nav>
+
       {/* En todos los perfiles los cumpleaños van primero. */}
       <MuroCumpleanos />
 
@@ -512,22 +524,43 @@ function ComunicacionesPanel({
 
       <MuroHorarioEntrenamientos />
 
-      <div className="scroll-horizontal-menu mb-20">
-        <div className="segment-control">
-          <button type="button" className={`segment-btn ${vistaMuro === 'noticias' ? 'active' : ''}`} onClick={() => setVistaMuro('noticias')}>
-            <MessageCircle size={18} color="var(--gris-secundario)" strokeWidth={1.5} /> Comunicaciones
-          </button>
-          <button type="button" className={`segment-btn ${vistaMuro === 'resultados' ? 'active' : ''}`} onClick={() => setVistaMuro('resultados')}>
-            <Trophy size={18} color="var(--gris-secundario)" strokeWidth={1.5} /> Resultados
-          </button>
-          <button type="button" className={`segment-btn ${vistaMuro === 'encuestas' ? 'active' : ''}`} onClick={() => setVistaMuro('encuestas')}>
-            <BarChart3 size={18} color="var(--gris-secundario)" strokeWidth={1.5} /> Encuestas
-          </button>
-        </div>
-      </div>
-
       {vistaMuro === 'noticias' ? (
         <>
+          {/* Encuestas y sondeos van dentro de Noticias, solo si hay alguna. */}
+          {encuestas.length > 0 && (
+            <section className="fade-in" aria-label="Encuestas y sondeos">
+              <h4 style={{ color: 'var(--texto-heading)', marginBottom: '15px', display: 'flex', alignItems: 'center', gap: '6px' }}><BarChart2 size={17} /> Encuestas y Sondeos</h4>
+              {encuestas.map(enc => {
+                const totalVotos = Object.values(enc.votos).reduce((a, b) => a + b, 0);
+                return (
+                  <div key={enc.id} className="card mb-15" style={{ padding: '16px', background: 'linear-gradient(180deg, rgba(52, 199, 89, 0.06), rgba(0, 122, 255, 0.04))', borderRadius: 'var(--radius-lg)' }}>
+                    <h5 style={{ color: 'var(--texto-principal)', margin: '0 0 15px 0', fontWeight: '900', fontSize: '15px' }}>{enc.titulo}</h5>
+                    {enc.opciones.map(opcion => {
+                      const votos = enc.votos[opcion] || 0;
+                      const porcentaje = totalVotos > 0 ? (votos / totalVotos) * 100 : 0;
+                      return (
+                        <div key={opcion} style={{ marginBottom: '12px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                            <span style={{ fontSize: '13px', fontWeight: '500' }}>{opcion}</span>
+                            <span style={{ fontSize: '12px', color: 'var(--texto-secundario)', fontWeight: '600' }}>{votos} votos ({porcentaje.toFixed(0)}%)</span>
+                          </div>
+                          <div style={{ width: '100%', height: '20px', background: 'rgba(120,120,128,0.10)', borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
+                            <div style={{ width: `${porcentaje}%`, height: '100%', background: 'linear-gradient(90deg, #007AFF, #34C759)', transition: 'width 0.3s' }}></div>
+                          </div>
+                          {!enc.respondio && (
+                            <button onClick={() => voteEncuesta(enc.id, opcion)} style={{ marginTop: '6px', padding: '10px 12px', fontSize: '12px', background: 'linear-gradient(180deg, #2f8cff 0%, var(--azul-electrico) 100%)', color: 'white', border: 'none', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: '800', width: '100%' }}>
+                              Votar por {opcion}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {enc.respondio && <p style={{ margin: '10px 0 0 0', fontSize: '12px', color: '#34C759', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}><Check size={13} /> Ya has votado en esta encuesta</p>}
+                  </div>
+                );
+              })}
+            </section>
+          )}
           {alertasPublicadas.map((alerta, i) => (
             <div key={i} className="card citacion-card fade-in" style={{ borderColor: 'rgba(255,59,48,0.22)', background: 'linear-gradient(180deg, rgba(255,59,48,0.09) 0%, rgba(255,59,48,0.03) 100%)', borderRadius: 'var(--radius-lg)' }}>
               <div className="citacion-header">
@@ -724,39 +757,6 @@ function ComunicacionesPanel({
             </div>
           ))}
         </>
-      ) : vistaMuro === 'encuestas' ? (
-        <div className="fade-in">
-          <h4 style={{ color: 'var(--texto-heading)', marginBottom: '15px', display: 'flex', alignItems: 'center', gap: '6px' }}><BarChart2 size={17} /> Encuestas y Sondeos</h4>
-          {encuestas.map(enc => {
-            const totalVotos = Object.values(enc.votos).reduce((a, b) => a + b, 0);
-            return (
-              <div key={enc.id} className="card mb-15" style={{ padding: '16px', background: 'linear-gradient(180deg, rgba(52, 199, 89, 0.06), rgba(0, 122, 255, 0.04))', borderRadius: 'var(--radius-lg)' }}>
-                <h5 style={{ color: 'var(--texto-principal)', margin: '0 0 15px 0', fontWeight: '900', fontSize: '15px' }}>{enc.titulo}</h5>
-                {enc.opciones.map(opcion => {
-                  const votos = enc.votos[opcion] || 0;
-                  const porcentaje = totalVotos > 0 ? (votos / totalVotos) * 100 : 0;
-                  return (
-                    <div key={opcion} style={{ marginBottom: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <span style={{ fontSize: '13px', fontWeight: '500' }}>{opcion}</span>
-                        <span style={{ fontSize: '12px', color: 'var(--texto-secundario)', fontWeight: '600' }}>{votos} votos ({porcentaje.toFixed(0)}%)</span>
-                      </div>
-                      <div style={{ width: '100%', height: '20px', background: 'rgba(120,120,128,0.10)', borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
-                        <div style={{ width: `${porcentaje}%`, height: '100%', background: 'linear-gradient(90deg, #007AFF, #34C759)', transition: 'width 0.3s' }}></div>
-                      </div>
-                      {!enc.respondio && (
-                        <button onClick={() => voteEncuesta(enc.id, opcion)} style={{ marginTop: '6px', padding: '10px 12px', fontSize: '12px', background: 'linear-gradient(180deg, #2f8cff 0%, var(--azul-electrico) 100%)', color: 'white', border: 'none', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: '800', width: '100%' }}>
-                          Votar por {opcion}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-                {enc.respondio && <p style={{ margin: '10px 0 0 0', fontSize: '12px', color: '#34C759', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '4px' }}><Check size={13} /> Ya has votado en esta encuesta</p>}
-              </div>
-            );
-          })}
-        </div>
       ) : (
         <div className="mt-20 fade-in">
           <ResultadosCards partidos={partidos} />

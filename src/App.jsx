@@ -434,6 +434,17 @@ function App() {
     lastCheckedAt: null,
   });
   const settingsButtonRef = useRef(null);
+  // Header que se achica al bajar y vuelve a su tamaño al subir (o al llegar arriba).
+  const [headerCompacto, setHeaderCompacto] = useState(false);
+  const ultimoScrollRef = useRef(0);
+  const alDesplazarMain = (e) => {
+    const y = e.currentTarget.scrollTop;
+    const delta = y - ultimoScrollRef.current;
+    if (y < 40) setHeaderCompacto(false);
+    else if (delta > 8) setHeaderCompacto(true);
+    else if (delta < -8) setHeaderCompacto(false);
+    if (Math.abs(delta) > 8 || y < 40) ultimoScrollRef.current = y;
+  };
   const notificationsButtonRef = useRef(null);
   const settingsPanelRef = useRef(null);
   const notificationsPanelRef = useRef(null);
@@ -483,7 +494,10 @@ function App() {
     return (Array.isArray(partidosLiveRes) ? partidosLiveRes : [])
       // publicado === false: se cargó solo para la tabla de posiciones, el
       // club decidió no destacarlo como noticia en el muro.
-      .filter((p) => p.publicado !== false && (esEquipoPropio(p.equipo_local) || esEquipoPropio(p.equipo_visitante)))
+      // Entra si juega el club o si se publicó desde Partidos y resultados con
+      // una audiencia elegida (aunque CCF no juegue). El fixture automático de
+      // torneos (sin audiencia) queda en el muro del torneo.
+      .filter((p) => p.publicado !== false && (esEquipoPropio(p.equipo_local) || esEquipoPropio(p.equipo_visitante) || p.audiencia))
       // Un próximo partido que ya pasó y nunca se cerró no se sigue anunciando.
       .filter((p) => p.estado_juego !== 'pendiente' || String(p.fecha_hora || '').slice(0, 10) >= fechaLocalISO(new Date(Date.now() - 86400000)))
       // Los próximos van primero (el más cercano arriba), luego los resultados.
@@ -495,7 +509,9 @@ function App() {
         // según cómo cayó el cruce — "miEquipo"/"equipoLocalNombre" siempre
         // deben ser NUESTRO lado (el que se muestra a la izquierda de la
         // tarjeta), sin importar de qué lado quedamos en la fila real.
-        const jugamosDeLocal = esEquipoPropio(p.equipo_local);
+        const juegaClub = esEquipoPropio(p.equipo_local) || esEquipoPropio(p.equipo_visitante);
+        // Si CCF no juega, el local va a la izquierda como en la planilla.
+        const jugamosDeLocal = esEquipoPropio(p.equipo_local) || !juegaClub;
         const nombreMio = jugamosDeLocal ? p.equipo_local : p.equipo_visitante;
         const logoMio = jugamosDeLocal ? p.logo_local_url : p.logo_visitante_url;
         const ptsMios = jugamosDeLocal ? p.pts_local : p.pts_visitante;
@@ -514,6 +530,7 @@ function App() {
           hora: p.hora_partido || '',
           aficheUrl: p.afiche_url || '',
           linkTransmision: p.link_transmision_vivo || '',
+          juegaClub,
           cuartos: (Array.isArray(p.cuartos) ? p.cuartos : []).map((q) => (jugamosDeLocal ? { mio: Number(q.l) || 0, rival: Number(q.v) || 0 } : { mio: Number(q.v) || 0, rival: Number(q.l) || 0 })),
           ubicacion: p.cancha_sede || '',
           miEquipo: Number(ptsMios || 0),
@@ -3413,7 +3430,7 @@ function App() {
       )}
       
       {/* HEADER DINÁMICO E INTELIGENTE */}
-      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''}`} style={estiloTema(temaHeader)}>
+      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''} ${headerCompacto ? 'ios-header-compacto' : ''}`} style={estiloTema(temaHeader)}>
         <div className="header-btn-zone">
           {/* Solo aparece cuando hay versión nueva; "al día" y la revisión manual viven en Configuración. */}
           {appVersionState.hasUpdate && (
@@ -3683,7 +3700,7 @@ function App() {
 
       {/* RUTEADOR CENTRAL CON SKELETON LOADERS */}
       {/* main es la zona con scroll: tabIndex permite desplazarla con teclado aunque la pantalla no tenga botones. */}
-      <main tabIndex={0} className={`ios-main ${isAppLoading ? 'screen-loading' : 'screen-ready'}`}>
+      <main tabIndex={0} className={`ios-main ${isAppLoading ? 'screen-loading' : 'screen-ready'}`} onScroll={alDesplazarMain}>
         {isAppLoading ? <SkeletonLoaderPanel /> : modoSimpleActivo ? (
           <ModoSimplePanel
             pupiloActivo={pupiloActivo}

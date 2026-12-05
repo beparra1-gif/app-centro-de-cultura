@@ -61,6 +61,8 @@ import { detectarPagosMalClasificados } from '../utils/pagosMalClasificados';
 import { construirCuentasQuePagan, normalizarRutTesoreria } from '../utils/tesoreriaCuentas';
 import QrScanner from './QrScanner';
 import ResultadosCards from './ResultadosCards';
+import CargarResultadoModal from './CargarResultadoModal';
+import { resolverMarcador } from '../utils/marcadorCuartos';
 import { calcularResumenCitacion, esBanca } from '../utils/citaciones';
 import CitacionWhatsapp from './CitacionWhatsapp';
 import TarjetaPartido from './TarjetaPartido';
@@ -534,6 +536,7 @@ function SuperAdminPanel({
   });
   // Partidos y resultados: el formulario se abre con el botón + (primero se ve lo publicado).
   const [mostrarFormResultado, setMostrarFormResultado] = useState(false);
+  const [partidoMarcador, setPartidoMarcador] = useState(null); // ventana "Cargar resultado"
   const formResultadoRef = useRef(null);
   const [subiendoAfiche, setSubiendoAfiche] = useState(false);
   const [torneosDisponibles, setTorneosDisponibles] = useState([]);
@@ -1725,16 +1728,10 @@ function SuperAdminPanel({
     } = formResultado;
     const esProximo = tipo_aviso === 'proximo';
     if (!equipo_visitante.trim()) { showToast({ message: 'Ingresa el nombre del equipo visitante.', type: 'error' }); return; }
-    if (!esProximo && (pts_local === '' || pts_visitante === '') && !(cuartos || []).some((q) => q.l !== '' && q.v !== '')) { showToast({ message: 'Ingresa los puntos de ambos equipos.', type: 'error' }); return; }
     if (audiencia?.tipo === 'personas' && !(audiencia.ruts || []).length) { showToast({ message: 'Elige al menos un deportista que verá el aviso.', type: 'error' }); return; }
     if (audiencia?.tipo === 'categorias' && !(audiencia.categorias || []).length) { showToast({ message: 'Elige al menos una categoría que verá el aviso.', type: 'error' }); return; }
-    // Cuartos: solo los que tienen ambos puntos; si faltan los totales se usan las sumas.
-    const cuartosCargados = esProximo ? [] : (cuartos || []).filter((q) => q.l !== '' && q.v !== '').map((q) => ({ l: Number(q.l), v: Number(q.v) }));
-    const sumaCuartos = cuartosCargados.reduce((acc, q) => ({ l: acc.l + q.l, v: acc.v + q.v }), { l: 0, v: 0 });
-    if (cuartosCargados.length && pts_local !== '' && pts_visitante !== '' && (sumaCuartos.l !== Number(pts_local) || sumaCuartos.v !== Number(pts_visitante))) {
-      showToast({ message: `Los cuartos suman ${sumaCuartos.l} – ${sumaCuartos.v}, pero el resultado dice ${pts_local} – ${pts_visitante}. Corrige uno de los dos.`, type: 'error' });
-      return;
-    }
+    const marcador = esProximo ? { cuartos: [], pts_local: 0, pts_visitante: 0 } : resolverMarcador({ cuartos, ptsLocal: pts_local, ptsVisitante: pts_visitante });
+    if (marcador.error) { showToast({ message: marcador.error, type: 'error' }); return; }
     if (link_transmision_vivo?.trim() && !esEnlaceYoutube(link_transmision_vivo)) { showToast({ message: 'El enlace de transmisión debe ser de YouTube (youtube.com o youtu.be).', type: 'error' }); return; }
     try {
       setGuardandoResultado(true);
@@ -1747,9 +1744,9 @@ function SuperAdminPanel({
         torneo_nombre: torneo_nombre || null,
         torneo_logo_url: torneo_logo_url || null,
         id_torneo: id_torneo || null,
-        pts_local: esProximo ? 0 : (pts_local === '' ? sumaCuartos.l : Number(pts_local)),
-        pts_visitante: esProximo ? 0 : (pts_visitante === '' ? sumaCuartos.v : Number(pts_visitante)),
-        cuartos: cuartosCargados,
+        pts_local: marcador.pts_local,
+        pts_visitante: marcador.pts_visitante,
+        cuartos: marcador.cuartos,
         rama: formResultado.rama,
         categoria: formResultado.categoria,
         cancha_sede,
@@ -5651,7 +5648,7 @@ function SuperAdminPanel({
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
           <h3 className="section-title"><Trophy size={18} style={{ marginRight: '8px', verticalAlign: 'middle' }} />Partidos y resultados</h3>
           <p style={{ fontSize: '13px', color: 'var(--texto-secundario)', marginBottom: '12px' }}>
-            Toca + para publicar el próximo partido (fecha, hora, lugar, afiche y transmisión) o un resultado. Cuando termine el juego, edítalo para cargar el marcador y los cuartos.
+            Toca + para publicar el próximo partido (fecha, hora, lugar, afiche y transmisión) o un resultado. Cuando termine el juego, toca “Cargar resultado” en su tarjeta para el marcador y los cuartos; “Editar partido” cambia hora, sede y lo demás.
           </p>
           <div className="rf-barra">
             <button type="button" className="rf-agregar" onClick={() => (mostrarFormResultado ? resetFormResultado() : setMostrarFormResultado(true))} aria-expanded={mostrarFormResultado} aria-label={mostrarFormResultado ? 'Cerrar formulario' : 'Agregar partido o resultado'} title={mostrarFormResultado ? 'Cerrar' : 'Agregar partido o resultado'}>
@@ -5664,41 +5661,28 @@ function SuperAdminPanel({
             <button type="button" role="radio" aria-checked={formResultado.tipo_aviso !== 'proximo'} className={`segment-btn ${formResultado.tipo_aviso !== 'proximo' ? 'active' : ''}`} onClick={() => setFormResultado((p) => ({ ...p, tipo_aviso: 'resultado' }))}>Resultado final</button>
           </div>
 
-          {/* Preview visual del marcador */}
-          <div className="card" style={{ borderRadius: 'var(--radius-lg)', marginBottom: '16px', background: 'linear-gradient(180deg, rgba(15,23,42,0.96) 0%, rgba(28,44,76,0.92) 100%)', color: 'white' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '20px', padding: '12px 0' }}>
-              {/* Torneo */}
-              {formResultado.torneo_nombre && (
-                <div style={{ position: 'absolute', top: '12px', left: '50%', transform: 'translateX(-50%)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <LogoAvatar nombre={formResultado.torneo_nombre} logoUrl={formResultado.torneo_logo_url} size={18} borderRadius="999px" />
-                  <span style={{ fontSize: '11px', fontWeight: '800', opacity: 0.8 }}>{formResultado.torneo_nombre}</span>
-                </div>
-              )}
-              {/* Local */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', flex: 1, textAlign: 'center' }}>
-                <LogoAvatar nombre={formResultado.equipo_local || 'Local'} logoUrl={logoEquipo(formResultado.equipo_local, formResultado.logo_local_url)} size={52} borderRadius="14px" />
-                <span style={{ fontSize: '12px', fontWeight: '800', opacity: 0.9 }}>{formResultado.equipo_local || 'Equipo Local'}</span>
+          {/* Vista previa con los tonos de las tarjetas publicadas (color de la rama, logos sin marco). */}
+          <div className={`pp-card rf-vista ${String(formResultado.rama || '').toLowerCase().includes('femen') ? 'pp-femenina' : ''}`} aria-label="Vista previa">
+            {formResultado.torneo_nombre && (
+              <div className="rf-vista-torneo">
+                <LogoAvatar nombre={formResultado.torneo_nombre} logoUrl={formResultado.torneo_logo_url} size={22} borderRadius="6px" objectFit="contain" style={{ border: 'none', background: 'transparent' }} />
+                <span>{formResultado.torneo_nombre}</span>
               </div>
-              {/* Marcador */}
-              <div style={{ textAlign: 'center', minWidth: '80px' }}>
-                {formResultado.tipo_aviso === 'proximo' ? (
-                  <div style={{ fontSize: '26px', fontWeight: '900' }}>VS{formResultado.hora_partido && <div style={{ fontSize: '15px', opacity: 0.85 }}>{formResultado.hora_partido}</div>}</div>
-                ) : (
-                <div style={{ fontSize: '32px', fontWeight: '900', letterSpacing: '4px' }}>
-                  {formResultado.pts_local !== '' ? formResultado.pts_local : '–'}
-                  &nbsp;:&nbsp;
-                  {formResultado.pts_visitante !== '' ? formResultado.pts_visitante : '–'}
+            )}
+            <div className="rf-vista-equipos">
+              {[['local', formResultado.equipo_local || 'Equipo Local', formResultado.logo_local_url], null, ['visita', formResultado.equipo_visitante || 'Equipo Visitante', formResultado.logo_visitante_url]].map((eq) => (eq ? (
+                <div key={eq[0]} className="rf-vista-equipo">
+                  <LogoAvatar nombre={eq[1]} logoUrl={logoEquipo(eq[1], eq[2])} size={60} borderRadius="12px" objectFit="contain" style={{ border: 'none', background: 'transparent', boxShadow: 'none' }} />
+                  <strong>{eq[1]}</strong>
                 </div>
-                )}
-                <div style={{ fontSize: '11px', opacity: 0.7, fontWeight: '700', textTransform: 'uppercase', marginTop: '4px' }}>
-                  {`${formResultado.rama} · ${formResultado.categoria}`}
+              ) : (
+                <div key="marcador" className="rf-vista-marcador">
+                  {formResultado.tipo_aviso === 'proximo'
+                    ? <span className="rf-vista-vs">VS{formResultado.hora_partido && <small>{formResultado.hora_partido}</small>}</span>
+                    : <span className="rf-vista-pts">{formResultado.pts_local !== '' ? formResultado.pts_local : '–'} : {formResultado.pts_visitante !== '' ? formResultado.pts_visitante : '–'}</span>}
+                  <small>{`${formResultado.rama} · ${formResultado.categoria}`}</small>
                 </div>
-              </div>
-              {/* Visitante */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', flex: 1, textAlign: 'center' }}>
-                <LogoAvatar nombre={formResultado.equipo_visitante || 'Visitante'} logoUrl={logoEquipo(formResultado.equipo_visitante, formResultado.logo_visitante_url)} size={52} borderRadius="14px" />
-                <span style={{ fontSize: '12px', fontWeight: '800', opacity: 0.9 }}>{formResultado.equipo_visitante || 'Equipo Visitante'}</span>
-              </div>
+              )))}
             </div>
           </div>
 
@@ -5920,6 +5904,7 @@ function SuperAdminPanel({
                 aficheUrl: p.afiche_url || '',
                 linkTransmision: p.link_transmision_vivo || '',
                 cuartos: (Array.isArray(p.cuartos) ? p.cuartos : []).map((q) => ({ mio: Number(q.l) || 0, rival: Number(q.v) || 0 })),
+                juegaClub: esNuestroClub(p.equipo_local) || esNuestroClub(p.equipo_visitante),
                 audienciaTexto: describirAudiencia(p, jugadoresAdmin),
                 miEquipo: Number(p.pts_local || 0),
                 rival: Number(p.pts_visitante || 0),
@@ -5929,6 +5914,7 @@ function SuperAdminPanel({
                 rivalLogoUrl: p.logo_visitante_url || '',
               }))}
               puedeEditar={true}
+              onCargarResultado={(partido) => setPartidoMarcador(partidosAdmin.find((x) => (x.id_partido || x.id) === partido.id) || null)}
               onEditar={(partido) => {
                 const p = partidosAdmin.find(x => (x.id_partido || x.id) === partido.id);
                 if (p) {
@@ -5973,6 +5959,16 @@ function SuperAdminPanel({
                     showToast({ message: `No se pudo borrar: ${err.message}`, type: 'error' });
                   }
                 }
+              }}
+            />
+          )}
+          {partidoMarcador && (
+            <CargarResultadoModal
+              partido={partidoMarcador}
+              onCerrar={() => setPartidoMarcador(null)}
+              onGuardado={async () => {
+                await cargarPartidosAdmin();
+                if (typeof onPartidosChanged === 'function') await onPartidosChanged();
               }}
             />
           )}
