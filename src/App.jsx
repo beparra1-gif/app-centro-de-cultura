@@ -435,17 +435,6 @@ function App() {
     lastCheckedAt: null,
   });
   const settingsButtonRef = useRef(null);
-  // Header que se achica al bajar y vuelve a su tamaño al subir (o al llegar arriba).
-  const [headerCompacto, setHeaderCompacto] = useState(false);
-  const ultimoScrollRef = useRef(0);
-  const alDesplazarMain = (e) => {
-    const y = e.currentTarget.scrollTop;
-    const delta = y - ultimoScrollRef.current;
-    if (y < 40) setHeaderCompacto(false);
-    else if (delta > 8) setHeaderCompacto(true);
-    else if (delta < -8) setHeaderCompacto(false);
-    if (Math.abs(delta) > 8 || y < 40) ultimoScrollRef.current = y;
-  };
   const notificationsButtonRef = useRef(null);
   const settingsPanelRef = useRef(null);
   const notificationsPanelRef = useRef(null);
@@ -3431,7 +3420,7 @@ function App() {
       )}
       
       {/* HEADER DINÁMICO E INTELIGENTE */}
-      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''} ${headerCompacto ? 'ios-header-compacto' : ''}`} style={estiloTema(temaHeader)}>
+      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''}`} style={estiloTema(temaHeader)}>
         <div className="header-btn-zone">
           {/* Solo aparece cuando hay versión nueva; "al día" y la revisión manual viven en Configuración. */}
           {appVersionState.hasUpdate && (
@@ -3701,7 +3690,7 @@ function App() {
 
       {/* RUTEADOR CENTRAL CON SKELETON LOADERS */}
       {/* main es la zona con scroll: tabIndex permite desplazarla con teclado aunque la pantalla no tenga botones. */}
-      <main tabIndex={0} className={`ios-main ${isAppLoading ? 'screen-loading' : 'screen-ready'}`} onScroll={alDesplazarMain}>
+      <main tabIndex={0} className={`ios-main ${isAppLoading ? 'screen-loading' : 'screen-ready'}`}>
         {isAppLoading ? <SkeletonLoaderPanel /> : modoSimpleActivo ? (
           <ModoSimplePanel
             pupiloActivo={pupiloActivo}

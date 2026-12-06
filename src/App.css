@@ -4911,16 +4911,6 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 /* Muro: pestañas fijas bajo el header mientras se hace scroll (.ios-main es el contenedor con scroll). */
 .muro-pestanas { position: sticky; top: -15px; z-index: 5; margin: 0 -15px 16px; padding: 8px 15px; background: var(--fondo-app, #f2f2f7); }
 
-/* Header compacto al bajar; al subir vuelve al tamaño normal. */
-.ios-header, .ios-header .home-header-brand, .ios-header .home-header-club-mark { transition: min-height 0.25s ease, max-height 0.25s ease, padding 0.25s ease, background 0.4s ease; }
-.ios-header.ios-header-compacto { min-height: 0; padding-bottom: 6px; }
-.ios-header-compacto .home-header-brand { min-height: 0; gap: 0; }
-.ios-header-compacto .home-header-club-mark { max-height: 30px; }
-.ios-header-compacto .home-header-subtitle { display: none; }
-.ios-header-compacto .btn-icon-header svg { width: 20px; height: 20px; }
-@media (prefers-reduced-motion: reduce) {
-  .ios-header, .ios-header .home-header-brand, .ios-header .home-header-club-mark { transition: none; }
-}
 .muro-pestanas .segment-control { flex-wrap: nowrap; width: 100%; }
 .muro-pestanas .segment-btn { flex: 1; justify-content: center; }
 .muro-pestanas .segment-btn { white-space: nowrap; }
