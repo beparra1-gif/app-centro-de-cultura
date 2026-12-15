@@ -25,6 +25,7 @@ describe('fechas de la planilla', () => {
     ['Mayo 2025', '2025-05-01'], ['Marzo, 2026', '2026-03-01'], ['Mayo del 2025', '2025-05-01'],
     ['24 junio 2026', '2026-06-01'], ['2do semestre 2022', '2022-07-01'], ['2024', '2024-01-01'],
     ['20.10.2026', '2026-10-01'], ['44197', '2021-01-01'], ['pronto', null],
+    ['03/2021', '2021-03-01'], ['13/2021', null],
   ])('ingreso %s', (t, esperado) => expect(parsearIngreso(t)).toBe(esperado));
 });
 

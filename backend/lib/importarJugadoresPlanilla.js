@@ -51,6 +51,8 @@ const parsearIngreso = (texto) => {
   const p = partesFecha(texto);
   if (p && fechaValida(p.a, p.m, p.d)) return iso(p.a, p.m);
   const t = sinTildes(texto).replace(/\bde(l)?\b|,/g, ' ').replace(/\s+/g, ' ').trim();
+  const mesAnio = t.match(/^(\d{1,2})\s*[/.-]\s*((?:19|20)\d{2})$/); // "03/2021"
+  if (mesAnio && +mesAnio[1] >= 1 && +mesAnio[1] <= 12) return iso(+mesAnio[2], +mesAnio[1]);
   const anio = Number((t.match(/\b(19|20)\d{2}\b/) || [])[0]);
   if (!anio) return null;
   if (/semestre/.test(t)) return iso(anio, /\b(2|2do|segundo)\s*semestre/.test(t) ? 7 : 1); // antes que "sem" → sep
