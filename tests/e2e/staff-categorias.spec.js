@@ -25,6 +25,8 @@ const rutsPrueba = [JUGADORES.pupilo.rut, JUGADORES.hijoSocio.rut, ...rutsExtra]
 
 const limpiarExtra = async () => {
   await pool.query('DELETE FROM solicitudes_jugador WHERE rut_jugador = ANY($1)', [rutsExtra]);
+  await pool.query('DELETE FROM solicitudes_baja_jugador WHERE rut_jugador = ANY($1)', [rutsExtra]);
+  await pool.query('DELETE FROM historial_estado_personas WHERE identificador = ANY($1)', [rutsExtra]);
   await pool.query('DELETE FROM asistencia WHERE rut_jugador = ANY($1)', [rutsPrueba]);
   await pool.query('DELETE FROM gamificacion_puntos WHERE rut_jugador = ANY($1)', [rutsPrueba]);
   await pool.query("DELETE FROM citaciones WHERE competencia_nombre = 'E2E Liga Staff'");
@@ -164,10 +166,11 @@ const proponer = async (page, j, apoderado = { rut: CUENTAS.apoderado.rut, nombr
   await page.getByLabel('RUT deportista *').fill(j.rut);
   await page.getByLabel('Fecha de nacimiento *').fill('2014-05-10');
   await page.getByLabel('Rama *').selectOption('MASCULINA');
+  await page.getByLabel('Mes de ingreso al club *').fill('2026-03');
   await page.getByLabel('Nombre completo *').fill(apoderado.nombre);
   await page.getByLabel('RUT apoderado *').fill(apoderado.rut);
   await page.getByLabel(/Teléfono \(9 dígitos/).fill('+56 9 1234 5678');
-  await page.getByLabel('Correo').fill(apoderado.correo);
+  await page.getByLabel('Correo *').fill(apoderado.correo);
   await page.getByRole('button', { name: 'Enviar para aprobación' }).click();
 };
 
@@ -231,8 +234,8 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
 
   // Entrega del código de activación al apoderado recién creado.
   const avisoCuentas = page.getByTestId('cuentas-apoderado-nuevas');
-  await avisoCuentas.getByRole('button', { name: 'Generar código' }).click();
-  const wsp = avisoCuentas.getByRole('link', { name: 'Abrir WhatsApp' });
+  // El código se genera solo al aprobar.
+  const wsp = avisoCuentas.getByRole('link', { name: 'Enviar por WhatsApp' });
   await expect(wsp).toHaveAttribute('href', /^https:\/\/wa\.me\/56912345678\?text=.*c%C3%B3digo/);
   await filaDe(NUEVO).getByRole('button', { name: /Aprobar/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Aprobar' }).click();
@@ -253,6 +256,8 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
     rut_apoderado: CUENTAS.apoderado.rut, correo_apoderado: 'e2e.apoderado@test.local', nombre_emergencia: 'E2E Apoderado Prueba', num_emergencia: '912345678',
   });
   expect(jug.fecha_ingreso).not.toBeNull();
+  const { rows: [ing] } = await pool.query("SELECT fecha_ingreso::text AS f FROM jugadores WHERE rut_jugador = $1", [NUEVO.rut]);
+  expect(ing.f).toBe('2026-03-01');
   const { rows: rech } = await pool.query('SELECT estado, motivo_rechazo FROM solicitudes_jugador WHERE rut_jugador = $1', [RECHAZADO.rut]);
   expect(rech).toEqual([{ estado: 'rechazada', motivo_rechazo: 'RUT no corresponde' }]);
   const { rows: noCreado } = await pool.query('SELECT 1 FROM jugadores WHERE rut_jugador = $1', [RECHAZADO.rut]);
@@ -281,4 +286,39 @@ test('staff ve el resultado y el aprobado ya aparece en su lista', async ({ page
   await expect(form.getByText('Aprobada', { exact: true })).toHaveCount(2);
   await expect(form.getByText('Rechazada', { exact: true })).toBeVisible();
   await expect(form.getByText('Motivo: RUT no corresponde')).toBeVisible();
+});
+
+test('staff solicita la baja de un deportista de su categoría con motivo', async ({ page, request }) => {
+  await iniciarSesion(page, CUENTAS.staff.rut);
+  await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
+  await page.getByRole('button', { name: 'Solicitar baja' }).first().click();
+  const form = page.getByTestId('solicitud-baja-staff');
+  await form.getByLabel('Deportista *').selectOption(NUEVO.rut);
+  await form.getByLabel('Motivo de la baja *').fill('Se cambió de club');
+  await form.getByRole('button', { name: 'Solicitar baja' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Enviar solicitud' }).click();
+  await expect(form.getByText('Enviada a la administración')).toBeVisible({ timeout: 10000 });
+  const { rows: n } = await pool.query("SELECT 1 FROM notificaciones_app WHERE rut_destinatario = $1 AND titulo = 'Baja de deportista por revisar'", [CUENTAS.super_admin.rut]);
+  expect(n.length).toBeGreaterThan(0);
+
+  // El staff no puede cerrarla.
+  const { rows: [sol] } = await pool.query('SELECT id FROM solicitudes_baja_jugador WHERE rut_jugador = $1', [NUEVO.rut]);
+  const intento = await request.post(`${API}/solicitudes-baja/${sol.id}/resolver`, { headers: { Authorization: `Bearer ${await tokenDe(request, CUENTAS.staff.rut)}` }, data: { aprobar: true } });
+  expect(intento.status()).toBe(403);
+});
+
+test('admin suspende con un clic: queda inactivo con motivo e historial', async ({ page }) => {
+  await iniciarSesion(page, CUENTAS.super_admin.rut);
+  await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
+  const bandeja = page.getByTestId('solicitudes-baja-admin');
+  await expect(bandeja.getByText('Motivo: Se cambió de club')).toBeVisible({ timeout: 15000 });
+  await bandeja.getByRole('button', { name: /Suspender/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Suspender' }).click();
+  await expect(bandeja).toHaveCount(0, { timeout: 10000 });
+
+  const { rows: [j] } = await pool.query('SELECT estado, motivo_baja, fecha_inicio_baja FROM jugadores WHERE rut_jugador = $1', [NUEVO.rut]);
+  expect(j).toMatchObject({ estado: 'INACTIVO', motivo_baja: 'Se cambió de club' });
+  expect(j.fecha_inicio_baja).not.toBeNull();
+  const { rows: h } = await pool.query("SELECT 1 FROM historial_estado_personas WHERE identificador = $1 AND estado_nuevo = 'INACTIVO'", [NUEVO.rut]);
+  expect(h).toHaveLength(1);
 });

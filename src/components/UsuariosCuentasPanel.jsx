@@ -18,7 +18,7 @@ import { hermanosDe } from '../utils/hermanos';
 import { ordenarPersonas } from '../utils/ordenarPersonas';
 import usePreferenciaLocal, { esOrdenValido } from '../utils/usePreferenciaLocal';
 import FiltroCategorias from './FiltroCategorias';
-import { SolicitudesJugadorAdmin } from './SolicitudesJugador';
+import { SolicitudesBajaAdmin, SolicitudesJugadorAdmin } from './SolicitudesJugador';
 import { coincideAlguna } from '../utils/texto';
 
 // Vista "Usuarios y Cuentas" (Deportistas, Cuentas, Vincular, Altas y bajas,
@@ -556,6 +556,7 @@ export default function UsuariosCuentasPanel({
           </div></div>
 
           {(esAdmin || esSuperAdmin) && <SolicitudesJugadorAdmin onAprobada={recargarUsuariosAdmin} />}
+          {(esAdmin || esSuperAdmin) && <SolicitudesBajaAdmin onAprobada={recargarUsuariosAdmin} />}
 
           {(vistaUsuarios === 'deportistas' || vistaUsuarios === 'cuentas') && (
             <SelectorOrden

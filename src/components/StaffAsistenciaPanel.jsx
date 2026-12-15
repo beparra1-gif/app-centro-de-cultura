@@ -12,8 +12,9 @@ import QrScanner from './QrScanner';
 import { hoyLocalISO } from '../utils/fechas';
 import FiltroCategorias from './FiltroCategorias';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
-import { SolicitudJugadorStaff } from './SolicitudesJugador';
+import { SolicitudBajaStaff, SolicitudJugadorStaff } from './SolicitudesJugador';
 import { unicosSinMayusculas } from '../utils/texto';
+import { soloActivos } from '../utils/estadoActivo';
 import { nombreCorto } from '../utils/texto';
 import { normalizarRol } from '../security/accessControl';
 import InformeDeudaPanel from './InformeDeudaPanel';
@@ -484,6 +485,7 @@ function StaffAsistenciaPanel({
         <button type="button" className={`segment-btn ${vistaStaff === 'historial' ? 'active' : ''}`} onClick={irAHistorial}>Historial</button>
         <button type="button" className={`segment-btn ${vistaStaff === 'resumen' ? 'active' : ''}`} onClick={irAResumen}>Resumen</button>
         <button type="button" className={`segment-btn ${vistaStaff === 'nuevo' ? 'active' : ''}`} onClick={() => setVistaStaff('nuevo')}>Nuevo deportista</button>
+        <button type="button" className={`segment-btn ${vistaStaff === 'baja' ? 'active' : ''}`} onClick={() => setVistaStaff('baja')}>Solicitar baja</button>
         {verInformePagos && <button type="button" className={`segment-btn ${vistaStaff === 'pagos' ? 'active' : ''}`} onClick={() => setVistaStaff('pagos')}>Pagos</button>}
       </div>
 
@@ -681,6 +683,8 @@ function StaffAsistenciaPanel({
       )}
 
       {vistaStaff === 'nuevo' && <SolicitudJugadorStaff />}
+
+      {vistaStaff === 'baja' && <SolicitudBajaStaff jugadores={soloActivos(todosJugadores)} />}
 
       {vistaStaff === 'resumen' && (
         <div className="card fade-in" style={{ borderRadius: 'var(--radius-lg)' }}>

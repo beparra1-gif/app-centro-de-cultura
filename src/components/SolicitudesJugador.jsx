@@ -1,9 +1,10 @@
 import { cloneElement, useCallback, useEffect, useId, useState } from 'react';
-import { Check, Pencil, UserPlus, X } from 'lucide-react';
+import { Check, Pencil, UserMinus, UserPlus, X } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import { categoriaPorNacimiento } from '../utils/categoriaPorEdad';
+import { hoyLocalISO } from '../utils/fechas';
 import { mensajeCodigoActivacion, telefonoParaWhatsApp } from '../utils/codigoActivacion';
 
 // Alta de deportistas en dos pasos: el staff propone (SolicitudJugadorStaff)
@@ -13,10 +14,11 @@ import { mensajeCodigoActivacion, telefonoParaWhatsApp } from '../utils/codigoAc
 const RAMAS = ['FEMENINA', 'MASCULINA', 'MIXTA', 'ADULTO'];
 const VACIO = {
   nombres: '', apellido_paterno: '', apellido_materno: '', rut_jugador: '', fecha_nacimiento: '', rama: '',
-  colegio: '', alergias: '', nombre_apoderado: '', rut_apoderado: '', parentesco_apoderado: 'Madre',
+  mes_ingreso: '', colegio: '', alergias: '', nombre_apoderado: '', rut_apoderado: '', parentesco_apoderado: 'Madre',
   telefono_apoderado: '', correo_apoderado: '',
 };
 const ETIQUETA_ESTADO = { pendiente: 'Pendiente de aprobación', aprobada: 'Aprobada', rechazada: 'Rechazada' };
+const ETIQUETA_ESTADO_BAJA = { pendiente: 'Enviada a la administración', aprobada: 'Realizada', rechazada: 'Rechazada' };
 const COLOR_ESTADO = { pendiente: '#8A4B00', aprobada: 'var(--verde-victoria)', rechazada: '#C0392B' };
 
 const nombreSolicitud = (s) => `${s.datos?.nombres || ''} ${s.datos?.apellido_paterno || ''} ${s.datos?.apellido_materno || ''}`.trim();
@@ -43,6 +45,7 @@ function CamposSolicitud({ form, set }) {
             {RAMAS.map((r) => <option key={r} value={r}>{r.charAt(0) + r.slice(1).toLowerCase()}</option>)}
           </select>
         </Campo>
+        <Campo label="Mes de ingreso al club *"><input type="month" className="form-input" required max={hoyLocalISO().slice(0, 7)} value={form.mes_ingreso || ''} onChange={set('mes_ingreso')} /></Campo>
         <Campo label="Categoría"><div className="form-input" aria-live="polite">{categoria || 'Se calcula con la fecha'}</div></Campo>
         <Campo label="Colegio"><input className="form-input" value={form.colegio} onChange={set('colegio')} /></Campo>
         <Campo label="Alergias / salud"><input className="form-input" value={form.alergias} onChange={set('alergias')} /></Campo>
@@ -57,7 +60,7 @@ function CamposSolicitud({ form, set }) {
           </select>
         </Campo>
         <Campo label="Teléfono (9 dígitos, sin +56) *"><input className="form-input" required inputMode="tel" value={form.telefono_apoderado} onChange={set('telefono_apoderado')} placeholder="912345678" /></Campo>
-        <Campo label="Correo"><input type="email" className="form-input" value={form.correo_apoderado} onChange={set('correo_apoderado')} /></Campo>
+        <Campo label="Correo *"><input type="email" className="form-input" required value={form.correo_apoderado} onChange={set('correo_apoderado')} /></Campo>
       </div>
     </>
   );
@@ -167,7 +170,9 @@ export function SolicitudesJugadorAdmin({ onAprobada }) {
       setEdicion(null);
       const fuente = datos || s.datos || {};
       if (r?.cuenta_apoderado_id) {
-        setCuentasNuevas((prev) => [...prev, { id: r.cuenta_apoderado_id, nombre: fuente.nombre_apoderado, telefono: fuente.telefono_apoderado }]);
+        // El código se genera al aprobar: solo queda enviarlo por WhatsApp al teléfono registrado.
+        const codigo = await api.cuentasAPI.generarCodigoActivacion(r.cuenta_apoderado_id).catch(() => null);
+        setCuentasNuevas((prev) => [...prev, { id: r.cuenta_apoderado_id, nombre: fuente.nombre_apoderado, telefono: fuente.telefono_apoderado, codigo }]);
       }
       await cargar();
       if (aprobar) await onAprobada?.();
@@ -181,7 +186,7 @@ export function SolicitudesJugadorAdmin({ onAprobada }) {
   const avisoCuentas = cuentasNuevas.length > 0 && (
     <div className="card card-estatica" data-testid="cuentas-apoderado-nuevas" style={{ borderLeft: '4px solid var(--verde-victoria)' }}>
       <h3 style={{ marginTop: 0 }}>Entrega el código a los apoderados nuevos</h3>
-      <p className="pf-ayuda" style={{ marginTop: 0 }}>Su cuenta se creó sin contraseña: la activan con este código del club.</p>
+      <p className="pf-ayuda" style={{ marginTop: 0 }}>Su cuenta se creó sin contraseña: la activan con este código. Toca «Enviar por WhatsApp» para mandarlo al teléfono registrado.</p>
       {cuentasNuevas.map((c) => {
         const numero = telefonoParaWhatsApp(c.telefono);
         return (
@@ -190,7 +195,7 @@ export function SolicitudesJugadorAdmin({ onAprobada }) {
             {!c.codigo ? (
               <button type="button" className="btn-secondary tc-btn" onClick={() => generarCodigo(c)}>Generar código</button>
             ) : numero ? (
-              <a className="btn-electric tc-btn" href={`https://wa.me/${numero}?text=${encodeURIComponent(mensajeCodigoActivacion(c.codigo))}`} target="_blank" rel="noopener noreferrer">Abrir WhatsApp</a>
+              <a className="btn-electric tc-btn" href={`https://wa.me/${numero}?text=${encodeURIComponent(mensajeCodigoActivacion(c.codigo))}`} target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
             ) : (
               <span className="pf-ayuda">Sin teléfono válido: entrégalo en persona.</span>
             )}
@@ -212,7 +217,7 @@ export function SolicitudesJugadorAdmin({ onAprobada }) {
           <div key={s.id} style={{ padding: '10px 0', borderTop: '1px solid var(--borde)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
               <div>
-                <b>{nombreSolicitud(s)}</b> · {d.rut_jugador} · {d.fecha_nacimiento} · {d.rama} {d.categoria || ''}
+                <b>{nombreSolicitud(s)}</b> · {d.rut_jugador} · {d.fecha_nacimiento} · {d.rama} {d.categoria || ''} · Ingreso: {d.mes_ingreso || 'falta (usa Corregir)'}
                 <div className="pf-ayuda">
                   Apoderado: {d.nombre_apoderado} ({d.parentesco_apoderado || 'sin parentesco'}) · {d.rut_apoderado} · +56 {d.telefono_apoderado}{d.correo_apoderado ? ` · ${d.correo_apoderado}` : ''}
                   {d.colegio ? ` · Colegio: ${d.colegio}` : ''}{d.alergias ? ` · Salud: ${d.alergias}` : ''}
@@ -244,5 +249,138 @@ export function SolicitudesJugadorAdmin({ onAprobada }) {
       })}
     </div>
     </>
+  );
+}
+
+// Baja: el staff pide la baja de un deportista que ya no está en el club, con
+// el motivo (SolicitudBajaStaff), y se avisa a los admins. En SolicitudesBajaAdmin
+// el admin la resuelve con un clic: Suspender (reversible) o Rechazar.
+const nombreJugador = (j) => `${j.nombres || ''} ${j.apellido_paterno || ''} ${j.apellido_materno || ''}`.trim();
+
+export function SolicitudBajaStaff({ jugadores = [] }) {
+  const [rut, setRut] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [mias, setMias] = useState([]);
+
+  const cargar = useCallback(async () => {
+    try { setMias(await api.solicitudesBajaAPI.listar()); } catch { setMias([]); }
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial desde la API
+  useEffect(() => { void cargar(); }, [cargar]);
+
+  const pendientes = new Set(mias.filter((s) => s.estado === 'pendiente').map((s) => s.rut_jugador));
+  const opciones = jugadores
+    .filter((j) => j.rut_jugador && !pendientes.has(j.rut_jugador))
+    .sort((a, b) => nombreJugador(a).localeCompare(nombreJugador(b), 'es'));
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (!rut || !motivo.trim()) return;
+    const jugador = opciones.find((j) => j.rut_jugador === rut);
+    if (!await confirmAction({ title: 'Solicitar baja', message: `Pedir la baja de ${jugador ? nombreJugador(jugador) : rut}. Se avisará a la administración.`, confirmText: 'Enviar solicitud', danger: true })) return;
+    setEnviando(true);
+    try {
+      await api.solicitudesBajaAPI.crear({ rut_jugador: rut, motivo: motivo.trim() });
+      showToast({ message: 'Solicitud de baja enviada a la administración.', type: 'success' });
+      setRut('');
+      setMotivo('');
+      await cargar();
+    } catch (error) {
+      showToast({ message: error.message || 'No se pudo enviar la solicitud.', type: 'error' });
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <div className="card card-estatica" data-testid="solicitud-baja-staff">
+      <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: 0 }}><UserMinus size={18} /> Solicitar baja de deportista</h3>
+      <p className="pf-ayuda" style={{ marginTop: 0 }}>Para deportistas que ya no están en el club. Se avisa a la administración, que confirma la baja.</p>
+      <form onSubmit={enviar}>
+        <div style={{ display: 'grid', gap: '10px' }}>
+          <Campo label="Deportista *">
+            <select className="form-input" required value={rut} onChange={(e) => setRut(e.target.value)}>
+              <option value="">Elige deportista…</option>
+              {opciones.map((j) => <option key={j.rut_jugador} value={j.rut_jugador}>{nombreJugador(j)} · {j.categoria || 'sin categoría'}</option>)}
+            </select>
+          </Campo>
+          <Campo label="Motivo de la baja *">
+            <textarea className="form-input" required rows={3} maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej: se cambió de club, no asiste desde marzo, se mudó de ciudad…" />
+          </Campo>
+        </div>
+        <button type="submit" className="btn-electric" style={{ marginTop: '14px' }} disabled={enviando || !rut || !motivo.trim()}>{enviando ? 'Enviando…' : 'Solicitar baja'}</button>
+      </form>
+
+      {mias.length > 0 && (
+        <div style={{ marginTop: '16px' }}>
+          <h4 style={{ margin: '0 0 8px' }}>Mis solicitudes de baja</h4>
+          {mias.map((s) => (
+            <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', padding: '8px 0', borderTop: '1px solid var(--borde)' }}>
+              <div>
+                <b>{s.nombre_jugador || s.rut_jugador}</b> <span className="text-muted">· {s.categoria || 'sin categoría'}</span>
+                <div className="pf-ayuda">Motivo: {s.motivo}</div>
+                {s.estado === 'rechazada' && s.motivo_rechazo && <div className="pf-ayuda">Rechazo: {s.motivo_rechazo}</div>}
+              </div>
+              <span style={{ fontWeight: 700, color: COLOR_ESTADO[s.estado] }}>{ETIQUETA_ESTADO_BAJA[s.estado] || s.estado}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function SolicitudesBajaAdmin({ onAprobada }) {
+  const [pendientes, setPendientes] = useState([]);
+  const [resolviendoId, setResolviendoId] = useState(null);
+
+  const cargar = useCallback(async () => {
+    try { setPendientes(await api.solicitudesBajaAPI.listar('pendiente')); } catch { setPendientes([]); }
+  }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial desde la API
+  useEffect(() => { void cargar(); }, [cargar]);
+
+  const resolver = async (s, aprobar) => {
+    const nombre = s.nombre_jugador || s.rut_jugador;
+    let motivo = '';
+    if (aprobar) {
+      if (!await confirmAction({ title: 'Suspender deportista', message: `${nombre} quedará inactivo: sale de Pasar Lista, citaciones y cobros. Se puede reactivar desde su ficha.`, confirmText: 'Suspender', danger: true })) return;
+    } else {
+      motivo = await confirmAction({ title: 'Rechazar baja', message: `Mantener a ${nombre} en el club.`, confirmText: 'Rechazar', pedirTexto: { etiqueta: 'Motivo (obligatorio)', placeholder: 'Ej: sigue entrenando' } });
+      if (!motivo) return;
+    }
+    setResolviendoId(s.id);
+    try {
+      await api.solicitudesBajaAPI.resolver(s.id, { aprobar, motivo });
+      showToast({ message: aprobar ? `${nombre} suspendido.` : 'Solicitud de baja rechazada.', type: aprobar ? 'success' : 'info' });
+      await cargar();
+      if (aprobar) await onAprobada?.();
+    } catch (error) {
+      showToast({ message: error.message || 'No se pudo resolver la solicitud.', type: 'error' });
+    } finally {
+      setResolviendoId(null);
+    }
+  };
+
+  if (pendientes.length === 0) return null;
+  return (
+    <div className="card card-estatica" data-testid="solicitudes-baja-admin" style={{ borderLeft: '4px solid #C0392B' }}>
+      <h3 style={{ marginTop: 0 }}>Solicitudes de baja ({pendientes.length})</h3>
+      <p className="pf-ayuda" style={{ marginTop: 0 }}>«Suspender» lo deja inactivo con el motivo (se reactiva desde su ficha). Si ya lo suspendiste o eliminaste, solo cierra la solicitud.</p>
+      {pendientes.map((s) => (
+        <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', padding: '10px 0', borderTop: '1px solid var(--borde)' }}>
+          <div>
+            <b>{s.nombre_jugador || s.rut_jugador}</b> · {s.rut_jugador} · {s.rama || ''} {s.categoria || ''}
+            <div className="pf-ayuda">Motivo: {s.motivo}</div>
+            <div className="pf-ayuda">Pedido por {s.creado_por_nombre || s.creado_por_rut}</div>
+          </div>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <button type="button" className="btn-electric tc-btn" disabled={resolviendoId === s.id} onClick={() => resolver(s, true)}><Check size={14} /> Suspender</button>
+            <button type="button" className="btn-secondary tc-btn" disabled={resolviendoId === s.id} onClick={() => resolver(s, false)}><X size={14} /> Rechazar</button>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

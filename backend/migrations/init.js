@@ -302,6 +302,22 @@ const createSchema = async () => {
         resuelto_at TIMESTAMP
       )
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS solicitudes_baja_jugador (
+        id SERIAL PRIMARY KEY,
+        rut_jugador VARCHAR(20) NOT NULL,
+        nombre_jugador VARCHAR(255),
+        motivo TEXT NOT NULL,
+        estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+        creado_por_id INT,
+        creado_por_rut VARCHAR(20),
+        creado_por_nombre VARCHAR(255),
+        resuelto_por_rut VARCHAR(20),
+        motivo_rechazo TEXT,
+        created_at TIMESTAMP DEFAULT NOW(),
+        resuelto_at TIMESTAMP
+      )
+    `);
     console.log('✅ Columnas extendidas de perfiles y mensualidad verificadas en cuentas');
 
     await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS logo_local_url VARCHAR(255)`);

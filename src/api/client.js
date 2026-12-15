@@ -885,6 +885,31 @@ export const solicitudesJugadorAPI = {
   },
 };
 
+// ========== SOLICITUDES DE BAJA (staff pide, admin aprueba) ==========
+
+export const solicitudesBajaAPI = {
+  listar: async (estado) => {
+    const response = await apiFetch(`${API_BASE_URL}/solicitudes-baja${estado ? `?estado=${encodeURIComponent(estado)}` : ''}`);
+    return handleResponse(response);
+  },
+  crear: async ({ rut_jugador, motivo }) => {
+    const response = await apiFetch(`${API_BASE_URL}/solicitudes-baja`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rut_jugador, motivo }),
+    });
+    return handleResponse(response);
+  },
+  resolver: async (id, { aprobar, motivo }) => {
+    const response = await apiFetch(`${API_BASE_URL}/solicitudes-baja/${id}/resolver`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aprobar, motivo }),
+    });
+    return handleResponse(response);
+  },
+};
+
 // ========== UTM VIGENTE (para la cuota socio, 0.3 UTM) ==========
 
 export const utmAPI = {

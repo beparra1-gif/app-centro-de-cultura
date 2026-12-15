@@ -6448,7 +6448,7 @@ const ensureSolicitudesJugadorTable = async () => {
 const CAMPOS_SOLICITUD_JUGADOR = [
   'nombres', 'apellido_paterno', 'apellido_materno', 'rut_jugador', 'fecha_nacimiento', 'rama',
   'categoria', 'colegio', 'alergias', 'rut_apoderado', 'nombre_apoderado', 'parentesco_apoderado',
-  'telefono_apoderado', 'correo_apoderado',
+  'telefono_apoderado', 'correo_apoderado', 'mes_ingreso',
 ];
 
 // Valida y normaliza los datos que manda el staff. Devuelve { error } o { datos }.
@@ -6458,13 +6458,18 @@ const prepararDatosSolicitudJugador = (body = {}) => {
     const valor = String(body[campo] ?? '').trim().slice(0, 255);
     if (valor) datos[campo] = valor;
   }
-  const faltan = ['nombres', 'apellido_paterno', 'rut_jugador', 'fecha_nacimiento', 'rama', 'nombre_apoderado', 'rut_apoderado', 'telefono_apoderado']
+  const faltan = ['nombres', 'apellido_paterno', 'rut_jugador', 'fecha_nacimiento', 'rama', 'mes_ingreso', 'nombre_apoderado', 'rut_apoderado', 'telefono_apoderado', 'correo_apoderado']
     .filter((c) => !datos[c]);
   if (faltan.length) return { error: `Faltan datos obligatorios: ${faltan.join(', ')}.` };
   if (!validarRutChileno(datos.rut_jugador)) return { error: 'RUT del deportista inválido.' };
   if (!validarRutChileno(datos.rut_apoderado)) return { error: 'RUT del apoderado inválido.' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha_nacimiento) || Number.isNaN(Date.parse(datos.fecha_nacimiento))) {
     return { error: 'Fecha de nacimiento inválida.' };
+  }
+  // Mes de ingreso "AAAA-MM": desde ahí se cobra la mensualidad (fecha_ingreso = día 1).
+  const mesActual = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date()).slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(datos.mes_ingreso) || datos.mes_ingreso > mesActual) {
+    return { error: 'Mes de ingreso inválido (no puede ser futuro).' };
   }
   if (datos.correo_apoderado && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.correo_apoderado)) {
     return { error: 'Correo del apoderado inválido.' };
@@ -6601,7 +6606,7 @@ app.post('/api/solicitudes-jugador/:id/resolver', authenticate, requireModule('a
         nombre_emergencia: datos.nombre_apoderado,
         parentesco_emergencia: datos.parentesco_apoderado,
         num_emergencia: datos.telefono_apoderado,
-        fecha_ingreso: new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date()),
+        fecha_ingreso: `${datos.mes_ingreso}-01`,
       });
       await client.query("UPDATE solicitudes_jugador SET estado = 'aprobada', datos = $2::jsonb, resuelto_por_rut = $3, resuelto_at = NOW() WHERE id = $1", [fila.id, JSON.stringify(datos), req.actor.rut]);
     } else {
@@ -6626,6 +6631,153 @@ app.post('/api/solicitudes-jugador/:id/resolver', authenticate, requireModule('a
   } finally {
     client.release();
   }
+});
+
+// ==========================================
+// SOLICITUDES DE BAJA DE DEPORTISTAS
+// ==========================================
+// El staff pide la baja de un deportista que ya no está en el club, con el
+// motivo, y se avisa a los admins. El admin la resuelve con un clic:
+// "Suspender" deja al deportista INACTIVO con motivo_baja (reversible desde la
+// ficha; si ya estaba inactivo o lo eliminaron, solo cierra la solicitud) o
+// "Rechazar" con un motivo.
+const ensureSolicitudesBajaTable = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS solicitudes_baja_jugador (
+      id SERIAL PRIMARY KEY,
+      rut_jugador VARCHAR(20) NOT NULL,
+      nombre_jugador VARCHAR(255),
+      motivo TEXT NOT NULL,
+      estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+      creado_por_id INT,
+      creado_por_rut VARCHAR(20),
+      creado_por_nombre VARCHAR(255),
+      resuelto_por_rut VARCHAR(20),
+      motivo_rechazo TEXT,
+      created_at TIMESTAMP DEFAULT NOW(),
+      resuelto_at TIMESTAMP
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_solicitudes_baja_estado ON solicitudes_baja_jugador (estado)');
+};
+
+const buscarJugadorPorRut = async (db, rut) => (await db.query(
+  "SELECT * FROM jugadores WHERE REPLACE(REPLACE(UPPER(rut_jugador), '.', ''), '-', '') = $1 LIMIT 1",
+  [normalizarRutParaComparar(rut)]
+)).rows[0];
+
+app.post('/api/solicitudes-baja', authenticate, requireAnyModule('asistencia_staff', 'admin_dashboard'),
+  async (req, res) => {
+    const motivo = String(req.body?.motivo || '').trim().slice(0, 500);
+    if (!motivo) return res.status(400).json({ error: 'Indica el motivo de la baja.' });
+    try {
+      const jugador = await buscarJugadorPorRut(pool, req.body?.rut_jugador || '');
+      if (!jugador) return res.status(404).json({ error: 'Deportista no encontrado.' });
+      // Mismo alcance que soloCategoriasDelStaff (definido más abajo en el archivo).
+      if ((await rutsFueraDeCategoriasStaff(req.actor, [jugador.rut_jugador])).length) {
+        return res.status(403).json({ error: 'Ese deportista está fuera de tus categorías asignadas.' });
+      }
+      if (!personaActiva(jugador)) return res.status(409).json({ error: 'El deportista ya está inactivo.' });
+      const pendiente = await pool.query(
+        "SELECT 1 FROM solicitudes_baja_jugador WHERE estado = 'pendiente' AND rut_jugador = $1", [jugador.rut_jugador]
+      );
+      if (pendiente.rows.length) return res.status(409).json({ error: 'Ya hay una solicitud de baja pendiente para ese deportista.' });
+
+      const creador = (await pool.query('SELECT nombres, apellido_paterno FROM cuentas WHERE id = $1', [req.actor.id])).rows[0] || {};
+      const nombreCreador = `${creador.nombres || ''} ${creador.apellido_paterno || ''}`.trim() || req.actor.rut;
+      const nombreJugador = `${jugador.nombres || ''} ${jugador.apellido_paterno || ''}`.trim();
+      const solicitud = (await pool.query(
+        `INSERT INTO solicitudes_baja_jugador (rut_jugador, nombre_jugador, motivo, creado_por_id, creado_por_rut, creado_por_nombre)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+        [jugador.rut_jugador, nombreJugador, motivo, req.actor.id, req.actor.rut, nombreCreador]
+      )).rows[0];
+
+      const admins = await pool.query("SELECT rut FROM cuentas WHERE LOWER(rol) IN ('admin', 'super_admin', 'superadmin') AND COALESCE(LOWER(estado), 'activo') = 'activo'");
+      await Promise.all(admins.rows.map((row) => crearNotificacionApp({
+        rut: row.rut,
+        tipo: 'datos',
+        titulo: 'Baja de deportista por revisar',
+        cuerpo: `${nombreCreador} pide dar de baja a ${nombreJugador} (${jugador.categoria || 'sin categoría'}). Motivo: ${motivo}. Revísalo en Usuarios y Cuentas.`,
+        referenciaTipo: 'solicitud_baja',
+        referenciaId: solicitud.id,
+      })));
+      res.status(201).json(solicitud);
+    } catch (err) {
+      console.error('[POST /api/solicitudes-baja]', err);
+      res.status(500).json({ error: 'No se pudo guardar la solicitud de baja.' });
+    }
+  });
+
+// Admin ve todas; el staff solo las que creó.
+app.get('/api/solicitudes-baja', authenticate, requireAnyModule('asistencia_staff', 'admin_dashboard'), async (req, res) => {
+  try {
+    const permisos = await resolverPermisosDeActor(req.actor);
+    const estado = ['pendiente', 'aprobada', 'rechazada'].includes(req.query.estado) ? req.query.estado : null;
+    const condiciones = [];
+    const params = [];
+    if (!permisos.admin_dashboard) { params.push(req.actor.id); condiciones.push(`s.creado_por_id = $${params.length}`); }
+    if (estado) { params.push(estado); condiciones.push(`s.estado = $${params.length}`); }
+    const where = condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '';
+    const result = await pool.query(
+      `SELECT s.*, j.categoria, j.rama FROM solicitudes_baja_jugador s
+       LEFT JOIN jugadores j ON j.rut_jugador = s.rut_jugador
+       ${where} ORDER BY s.created_at DESC LIMIT 200`,
+      params
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error('[GET /api/solicitudes-baja]', err);
+    res.status(500).json({ error: 'No se pudieron cargar las solicitudes de baja.' });
+  }
+});
+
+app.post('/api/solicitudes-baja/:id/resolver', authenticate, requireModule('admin_dashboard'), async (req, res) => {
+  const aprobar = req.body?.aprobar === true;
+  const motivoRechazo = String(req.body?.motivo || '').trim().slice(0, 500);
+  if (!aprobar && !motivoRechazo) return res.status(400).json({ error: 'Indica el motivo del rechazo.' });
+
+  const client = await pool.connect();
+  let previo = null;
+  let actual = null;
+  let fila = null;
+  try {
+    await client.query('BEGIN');
+    fila = (await client.query('SELECT * FROM solicitudes_baja_jugador WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+    if (!fila) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Solicitud no encontrada.' }); }
+    if (fila.estado !== 'pendiente') { await client.query('ROLLBACK'); return res.status(409).json({ error: `La solicitud ya fue ${fila.estado}.` }); }
+    if (aprobar) {
+      previo = (await client.query('SELECT * FROM jugadores WHERE rut_jugador = $1 FOR UPDATE', [fila.rut_jugador])).rows[0];
+      if (previo && personaActiva(previo)) {
+        const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago' }).format(new Date());
+        actual = (await client.query(
+          "UPDATE jugadores SET estado = 'INACTIVO', fecha_inicio_baja = $2, motivo_baja = $3 WHERE rut_jugador = $1 RETURNING *",
+          [previo.rut_jugador, hoy, fila.motivo.slice(0, 300)]
+        )).rows[0];
+      }
+      await client.query("UPDATE solicitudes_baja_jugador SET estado = 'aprobada', resuelto_por_rut = $2, resuelto_at = NOW() WHERE id = $1", [fila.id, req.actor.rut]);
+    } else {
+      await client.query("UPDATE solicitudes_baja_jugador SET estado = 'rechazada', motivo_rechazo = $2, resuelto_por_rut = $3, resuelto_at = NOW() WHERE id = $1", [fila.id, motivoRechazo, req.actor.rut]);
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[POST /api/solicitudes-baja/:id/resolver]', err);
+    return res.status(500).json({ error: 'No se pudo resolver la solicitud de baja.' });
+  } finally {
+    client.release();
+  }
+
+  // Mismo historial de altas/bajas que al suspender desde la ficha.
+  if (actual) await registrarCambioEstado({ actor: req.actor, body: { motivo_baja: fila.motivo } }, 'jugador', previo, actual);
+  await crearNotificacionApp({
+    rut: fila.creado_por_rut,
+    tipo: 'asistencia',
+    titulo: aprobar ? `Baja realizada: ${fila.nombre_jugador}` : `Baja rechazada: ${fila.nombre_jugador}`,
+    cuerpo: aprobar ? `${fila.nombre_jugador} ya no está activo en el club.` : `Motivo: ${motivoRechazo}`,
+    referenciaTipo: 'solicitud_baja',
+    referenciaId: fila.id,
+  });
+  res.json({ ok: true, estado: aprobar ? 'aprobada' : 'rechazada', jugador: actual });
 });
 
 // ==========================================
@@ -14435,6 +14587,10 @@ app.listen(PORT, () => {
 
   ensureSolicitudesJugadorTable().catch((error) => {
     console.error('❌ Error verificando tabla solicitudes_jugador:', error.message);
+  });
+
+  ensureSolicitudesBajaTable().catch((error) => {
+    console.error('❌ Error verificando tabla solicitudes_baja_jugador:', error.message);
   });
 
   ensureStaffTable().catch((error) => {
