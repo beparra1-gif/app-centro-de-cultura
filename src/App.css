@@ -4837,6 +4837,13 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .abono-extra label span { font-size: 12px; color: var(--texto-secundario); font-weight: 600; }
 .abono-extra .segment-btn { flex: 1; }
 /* Cambio de año: aviso de deuda del año anterior y matrícula seleccionable. */
+.anios-deuda { display: grid; gap: 8px; }
+.anios-deuda small { font-size: 12px; color: var(--texto-secundario); }
+.anio-deuda { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: var(--toque-min); padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--borde); background: var(--blanco-tarjeta); color: var(--texto-principal); font-size: 14px; text-align: left; cursor: pointer; }
+.anio-deuda.debe span { color: var(--rojo-alerta); font-weight: 800; }
+.anio-deuda.ok span { color: var(--verde-victoria); font-weight: 800; }
+.anio-deuda.activo { border: 2px solid var(--azul-electrico); }
+.anio-deuda:focus-visible { outline: 3px solid var(--azul-electrico, #0A6CF0); outline-offset: 2px; }
 .aviso-anio-anterior { margin-bottom: 0; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--estado-pendiente-borde); background: var(--estado-pendiente-fondo); color: var(--estado-pendiente-texto); font-size: 13px; font-weight: 700; line-height: 1.45; }
 .matricula-bloque { display: grid; gap: 6px; margin-inline: 0; padding: 12px; border: 1px solid var(--borde); border-radius: var(--radius-md); }
 .matricula-bloque legend { padding: 0 4px; font-size: 13px; font-weight: 800; color: var(--texto-principal); }

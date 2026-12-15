@@ -1,5 +1,5 @@
 const express = require('express');
-const { asignarCategoriaPorEdad } = require('./lib/categoriaPorEdad');
+const { asignarCategoriaPorEdad, categoriaPorNacimiento } = require('./lib/categoriaPorEdad');
 const { normalizarTelefonoChile, normalizarTelefonosBody } = require('./lib/telefonoChile');
 const { leerAlcance, sinRestriccion, enAlcance } = require('./lib/alcanceStaff');
 const { partidoVisiblePara } = require('./lib/audienciaPartido');
@@ -8209,6 +8209,40 @@ const guardarConfigImportacion = async (cambios, actor = null) => {
   return nuevo;
 };
 
+// Cambio de temporada (enero): la categoría guardada de quien tiene fecha de
+// nacimiento se recalcula UNA vez por año (clave 'categorias_temporada').
+// Sin registro previo solo anota el año: no pisa hoy categorías puestas a mano.
+const recalcularCategoriasTemporada = async () => {
+  await asegurarTablaConfiguracion();
+  const temporada = new Date().getFullYear();
+  const fila = (await pool.query("SELECT valor FROM configuracion_sistema WHERE clave = 'categorias_temporada'")).rows[0];
+  const anterior = Number(fila?.valor?.temporada) || 0;
+  if (anterior >= temporada) return 0;
+  let cambiados = 0;
+  if (anterior) {
+    const { rows } = await pool.query('SELECT rut_jugador, categoria, fecha_nacimiento::text AS fecha FROM jugadores WHERE fecha_nacimiento IS NOT NULL');
+    for (const j of rows) {
+      const nueva = categoriaPorNacimiento(j.fecha, temporada);
+      if (nueva && nueva !== j.categoria) {
+        await pool.query('UPDATE jugadores SET categoria = $1 WHERE rut_jugador = $2', [nueva, j.rut_jugador]);
+        cambiados += 1;
+      }
+    }
+    if (cambiados) sheetsSyncManager.enqueueTable('jugadores');
+  }
+  await pool.query(
+    `INSERT INTO configuracion_sistema (clave, valor, updated_at) VALUES ('categorias_temporada', $1, NOW())
+     ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = NOW()`,
+    [JSON.stringify({ temporada, cambiados })]
+  );
+  return cambiados;
+};
+cron.schedule('10 5 * * *', () => {
+  recalcularCategoriasTemporada()
+    .then((n) => { if (n) console.log(`[CRON] Categorías de la temporada recalculadas: ${n} deportista(s).`); })
+    .catch((err) => console.error('[CRON] Error recalculando categorías de la temporada:', err.message));
+});
+
 const ejecutarImportacionAutomatica = async () => {
   const config = await leerConfigImportacion().catch(() => null);
   if (!config?.activo || !config.url || isSheetsSyncRunning) return null;
@@ -14433,6 +14467,10 @@ app.listen(PORT, () => {
     .catch((error) => {
       console.error('❌ Error verificando/recalculando UTM histórica:', error.message);
     });
+
+  recalcularCategoriasTemporada().catch((error) => {
+    console.error('❌ Error recalculando categorías de la temporada:', error.message);
+  });
 
   scheduleAutomaticBackups();
 });

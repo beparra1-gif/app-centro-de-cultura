@@ -115,13 +115,13 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   // mes (la UTM varía mes a mes — antes acá se sugería siempre $15.000 fijo,
   // sin relación con la UTM real). Es solo el valor INICIAL sugerido: el
   // admin igual puede editarlo a mano por mes vía montosPorMes.
-  const obtenerCuotaSocioSugeridaDelMes = (mesNum, cuentaSocio = null) => {
+  const obtenerCuotaSocioSugeridaDelMes = (mesNum, cuentaSocio = null, anio = anioSeleccionado) => {
     const cuotaBaseOverride = Number(cuentaSocio?.monto_mensual_base || 0);
     if (cuotaBaseOverride > 0) return cuotaBaseOverride;
     const utmOverrideCuenta = Number(cuentaSocio?.utm_valor_referencia || 0);
     if (utmOverrideCuenta > 0) return Math.round(utmOverrideCuenta * 0.3);
     // UTM del año elegido (el anterior se carga para lo que quedó adeudado).
-    const utmDelAnio = anioSeleccionado === ANIO_COBRO ? utmHistorico : (anioSeleccionado === ANIO_COBRO - 1 ? utmAnterior : {});
+    const utmDelAnio = anio === ANIO_COBRO ? utmHistorico : (anio === ANIO_COBRO - 1 ? utmAnterior : {});
     const utmDelMes = Number(utmDelAnio?.[mesNum]) || Number(utmVigente?.valor) || 71649;
     return Math.round(utmDelMes * 0.3);
   };
@@ -162,21 +162,21 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
     // Mismo criterio que Tesorería: apoderado, correo o grupo_familiar.
     return [jugadorElegido, ...hermanosDe(jugadorElegido, jugadores)];
   }, [jugadorElegido, jugadores]);
-  const cuotaDeportistaDelMes = (mesNum, jugador = jugadorElegido) => {
+  const cuotaDeportistaDelMes = (mesNum, jugador = jugadorElegido, anio = anioSeleccionado) => {
     if (!jugador) return valorMensualidad;
     const esSocioFamilia = Boolean(apoderadoAsignado?.es_socio) || familiaElegida.some((j) => Boolean(j.apoderado_socio));
     const { cuotaReferencial } = calcularCuotaDeportistasFamilia({
       pupilosFamilia: familiaElegida,
       esSocioApoderado: esSocioFamilia,
       montoAcordado: Number(apoderadoAsignado?.monto_mensual_override || 0),
-      mes: claveMesAnio(anioSeleccionado, mesNum),
+      mes: claveMesAnio(anio, mesNum),
     });
-    return obtenerCuotaJugador(jugador, cuotaReferencial, claveMesAnio(anioSeleccionado, mesNum));
+    return obtenerCuotaJugador(jugador, cuotaReferencial, claveMesAnio(anio, mesNum));
   };
-  const cuotaSugeridaDelMes = (mesNum) => (
-    modoPago === 'socio' ? obtenerCuotaSocioSugeridaDelMes(mesNum, cuentaSocioElegida) : cuotaDeportistaDelMes(mesNum)
+  const cuotaSugeridaDelMes = (mesNum, anio = anioSeleccionado) => (
+    modoPago === 'socio' ? obtenerCuotaSocioSugeridaDelMes(mesNum, cuentaSocioElegida, anio) : cuotaDeportistaDelMes(mesNum, jugadorElegido, anio)
   );
-  const estadoMeses = useMemo(() => {
+  const estadoMesesDelAnio = (anio) => {
     const rutNormalizado = normalizarRutPago(rutParaVerificarPagos);
     const porMes = new Map();
     const resultado = new Map();
@@ -195,7 +195,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
           : normalizarRutPago(p.rut_pagos) === rutNormalizado);
       }
       if (!corresponde) return;
-      const meses = expandirMesesDePago(p.meses_correspondientes, anioSeleccionado);
+      const meses = expandirMesesDePago(p.meses_correspondientes, anio);
       const montoPorMes = (Number(p.monto_total_pagado) || 0) / Math.max(1, meses.length);
       meses.forEach((mes) => {
         if (!porMes.has(mes)) porMes.set(mes, []);
@@ -203,16 +203,22 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
       });
     });
     for (let mes = 1; mes <= 12; mes += 1) {
-      resultado.set(mes, resumirAbonosMes(porMes.get(mes) || [], cuotaSugeridaDelMes(mes)));
+      resultado.set(mes, resumirAbonosMes(porMes.get(mes) || [], cuotaSugeridaDelMes(mes, anio)));
     }
     return resultado;
+  };
+  const estadoMeses = useMemo(() => estadoMesesDelAnio(anioSeleccionado),
     // cuotaSugeridaDelMes depende de modoPago/valorMensualidad/cuenta/UTM (ya en deps).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pagosExistentes, rutParaVerificarPagos, anioSeleccionado, modoPago, valorMensualidad, cuentaSocioElegida, utmHistorico, utmVigente, pago?.id, familiaElegida, apoderadoAsignado]);
+    [pagosExistentes, rutParaVerificarPagos, anioSeleccionado, modoPago, valorMensualidad, cuentaSocioElegida, utmHistorico, utmVigente, pago?.id, familiaElegida, apoderadoAsignado]);
+  // Año siguiente: adonde pasa el excedente de "Registrar monto pagado".
+  const estadoMesesSiguiente = useMemo(() => estadoMesesDelAnio(anioSeleccionado + 1),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pagosExistentes, rutParaVerificarPagos, anioSeleccionado, modoPago, valorMensualidad, cuentaSocioElegida, utmHistorico, utmVigente, pago?.id, familiaElegida, apoderadoAsignado]);
   // Monto sugerido al marcar un mes: lo que falta (cuota completa si no hay abonos).
-  const montoSugeridoMes = (mesNum) => {
-    const resumen = estadoMeses.get(mesNum);
-    return resumen && resumen.parcial ? resumen.faltante : cuotaSugeridaDelMes(mesNum);
+  const montoSugeridoMes = (mesNum, anio = anioSeleccionado) => {
+    const resumen = (anio === anioSeleccionado ? estadoMeses : estadoMesesSiguiente).get(mesNum);
+    return resumen && resumen.parcial ? resumen.faltante : cuotaSugeridaDelMes(mesNum, anio);
   };
 
   // Hermanos y cuota de socio del apoderado que se pueden registrar en el
@@ -361,13 +367,14 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   // antiguo (y lo que sobre sigue adelantando); "Próximos" = desde el mes en curso.
   const hoy = new Date();
   const ultimoMesVencido = anioSeleccionado < hoy.getFullYear() ? 12 : (anioSeleccionado > hoy.getFullYear() ? 0 : hoy.getMonth());
-  const inicioCobro = (() => {
+  const inicioCobroDe = (anio) => {
     const partes = partesFechaCalendario(modoPago === 'socio' ? cuentaSocioElegida?.fecha_ingreso_socio : jugadorElegido?.fecha_ingreso);
     // Desde 2027 la mensualidad del deportista parte en febrero (enero = matrícula).
-    const minimo = modoPago === 'socio' ? 1 : primerMesMensualidad(anioSeleccionado);
-    if (!partes || partes.anio < anioSeleccionado) return minimo;
-    return partes.anio > anioSeleccionado ? 13 : Math.max(partes.mes, minimo);
-  })();
+    const minimo = modoPago === 'socio' ? 1 : primerMesMensualidad(anio);
+    if (!partes || partes.anio < anio) return minimo;
+    return partes.anio > anio ? 13 : Math.max(partes.mes, minimo);
+  };
+  const inicioCobro = inicioCobroDe(anioSeleccionado);
   const mesesLibresAbono = Array.from({ length: 12 }, (_, i) => i + 1).filter((mesNum) => {
     const resumen = estadoMeses.get(mesNum);
     return mesNum >= inicioCobro && !mesesSeleccionados.includes(mesNum - 1) && !resumen?.completo && !resumen?.hayRevision;
@@ -382,8 +389,15 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   // sin meses marcados, desde el más antiguo adeudado) sigue a los meses
   // siguientes; el último que alcanza queda con el saldo como abono parcial.
   const ultimoMarcado = ordenMeses.length ? ordenMeses[ordenMeses.length - 1] + 1 : 0;
-  const itemsSaldo = mesesLibresAbono.filter((m) => m > ultimoMarcado)
-    .map((mesNum) => ({ clave: `abono|${mesNum - 1}`, idx: mesNum - 1, faltante: montoSugeridoMes(mesNum) }));
+  // Si sobra después de diciembre, pasa como abono a los meses del año siguiente.
+  const anioSiguiente = anioSeleccionado + 1;
+  const itemsSaldo = modoRegistro !== 'monto' ? [] : [
+    ...mesesLibresAbono.filter((m) => m > ultimoMarcado)
+      .map((mesNum) => ({ clave: `abono|${mesNum - 1}`, idx: mesNum - 1, faltante: montoSugeridoMes(mesNum) })),
+    ...Array.from({ length: 12 }, (_, i) => i + 1)
+      .filter((m) => m >= inicioCobroDe(anioSiguiente) && !estadoMesesSiguiente.get(m)?.completo && !estadoMesesSiguiente.get(m)?.hayRevision)
+      .map((mesNum) => ({ clave: `sig|${mesNum - 1}`, idx: mesNum - 1, anio: anioSiguiente, faltante: montoSugeridoMes(mesNum, anioSiguiente) })),
+  ];
   const repartoMonto = modoRegistro === 'monto'
     ? new Map(asignarAbonoEnOrden(Number(montoPagadoTotal) || 0, [...itemsReparto, ...itemsSaldo]).map((a) => [a.clave, a.monto]))
     : new Map();
@@ -407,7 +421,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   const itemsAbonoExtra = (sentidoAbonoExtra === 'proximo' ? proximosAbono : [...atrasadosAbono, ...proximosAbono])
     .map((mesNum) => ({ clave: `abono|${mesNum - 1}`, idx: mesNum - 1, faltante: montoSugeridoMes(mesNum) }));
   const repartoAbonoExtra = usaModosRegistro && modoRegistro === 'monto'
-    ? [...repartoMonto].filter(([clave]) => String(clave).startsWith('abono|')).map(([clave, monto]) => ({ clave, monto }))
+    ? [...repartoMonto].filter(([clave]) => /^(abono|sig)\|/.test(String(clave))).map(([clave, monto]) => ({ clave, monto }))
     : (abonoExtraNum > 0 ? asignarAbonoEnOrden(abonoExtraNum, itemsAbonoExtra) : []);
   const totalAbonoExtra = repartoAbonoExtra.reduce((s, a) => s + a.monto, 0);
   const totalSegunModo = ordenMeses.reduce((s, idx) => s + montoSegunModo(idx), 0) + totalExtras + totalAbonoExtra;
@@ -505,17 +519,18 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
         }));
         repartoAbonoExtra.forEach(({ clave, monto }) => {
           const idx = Number(clave.split('|')[1]);
+          const anioAbono = clave.startsWith('sig|') ? anioSeleccionado + 1 : anioSeleccionado;
           pagosACrear.push({
             rut_jugador: formData.rut_jugador,
             rut_pagos: rutPagosResuelto,
             correo_apoderado: formData.correo_apoderado,
             concepto_pago: formData.concepto_pago,
             cantidad_meses_pagados: 1,
-            meses_correspondientes: `${MESES[idx]} ${anioSeleccionado}`,
+            meses_correspondientes: `${MESES[idx]} ${anioAbono}`,
             monto_total_pagado: monto,
             comprobante_url: comprobanteUrlFinal,
             notas_tesoreria: formData.notas_tesoreria,
-            etiqueta: `${MESES[idx]} ${anioSeleccionado} (abono)`,
+            etiqueta: `${MESES[idx]} ${anioAbono} (abono)`,
           });
         });
         itemsExtra.forEach((item) => {
@@ -1208,7 +1223,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
                   const item = [...itemsAbonoExtra, ...itemsSaldo].find((i) => i.clave === clave);
                   return (
                     <li key={clave}>
-                      <span>{MESES[item.idx]} {anioSeleccionado}{monto < item.faltante ? ' · abono' : ''}</span>
+                      <span>{MESES[item.idx]} {item.anio || anioSeleccionado}{monto < item.faltante ? ' · abono' : ''}</span>
                       <span>${monto.toLocaleString('es-CL')}{monto < item.faltante ? ` (faltan $${(item.faltante - monto).toLocaleString('es-CL')})` : ''}</span>
                     </li>
                   );
@@ -1218,7 +1233,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
               <small className="pf-ayuda">
                 {modoRegistro === 'completo'
                   ? 'Cada mes queda pagado con su cuota (o con lo que le faltaba, si tenía abonos).'
-                  : 'El monto completa los meses en orden, del más antiguo al más nuevo; lo que sobre pasa al mes siguiente y el último queda como abono parcial. No hace falta marcar meses.'}
+                  : 'El monto completa los meses en orden, del más antiguo al más nuevo; lo que sobre pasa al mes siguiente (y al año siguiente después de diciembre); el último queda como abono parcial. No hace falta marcar meses.'}
               </small>
             </div>
           )}

@@ -153,6 +153,8 @@ function PerfilTesoreriaPanel({
   const [matriculasSeleccionadas, setMatriculasSeleccionadas] = useState(() => matriculasIniciales);
   // Cuota de socio de las otras cuentas de la familia vinculada: { [rut]: number[] }.
   const [mesesOtrosSocios, setMesesOtrosSocios] = useState({});
+  // Año que la familia eligió pagar (null = el más antiguo con deuda).
+  const [anioElegido, setAnioElegido] = useState(null);
 
   const esVistaAdmin = rolUsuario === 'admin' || rolUsuario === 'super_admin';
   // La familia ve primero su estado (al día / debe) y abre el detalle con un toque.
@@ -297,20 +299,30 @@ function PerfilTesoreriaPanel({
   // es_socio manda (el admin puede quitarlo); el perfil solo si la cuenta no trae el dato.
   const esSocio = typeof cuentaActual?.es_socio === 'boolean' ? cuentaActual.es_socio : ['socio', 'socio_apoderado', 'directiva'].includes(perfilPrincipal);
 
-  // Año que se muestra y se paga: lo adeudado de un año anterior va primero;
-  // al quedar en cero aparecen la matrícula y los meses del año en curso.
+  // Año que se muestra y se paga: por defecto el más antiguo con deuda, pero
+  // si hay deuda de años anteriores se puede elegir cualquiera (Deuda 2026 /
+  // año en curso) y pagar sus meses.
   const deudasFamilia = [
     ...pupilosActivos.map((p) => (morososAdmin || []).find((m) => normalizarRutComparacion(m?.rut || '') === normalizarRutComparacion(p.rut))),
     esSocio ? (sociosMorosos || []).find((m) => normalizarRutComparacion(m?.rut || '') === rutCuentaNormalizado) : null,
   ].filter(Boolean);
   const aniosConDeudaAnterior = deudasFamilia.flatMap((m) => (m.deudaAnterior || []).map((d) => d.anio));
-  const anioObjetivo = aniosConDeudaAnterior.length ? Math.min(...aniosConDeudaAnterior) : ANIO_COBRO;
-  const hayDeudaAnioAnterior = anioObjetivo < ANIO_COBRO;
+  const anioPorDefecto = aniosConDeudaAnterior.length ? Math.min(...aniosConDeudaAnterior) : ANIO_COBRO;
+  const anioObjetivo = anioElegido && (anioElegido === ANIO_COBRO || aniosConDeudaAnterior.includes(anioElegido)) ? anioElegido : anioPorDefecto;
+  const hayDeudaAnioAnterior = aniosConDeudaAnterior.length > 0;
   // Lo pendiente del año en curso mientras se paga el anterior (solo informativo).
   const montoAnioEnCurso = deudasFamilia.reduce((suma, m) => (
     suma + Math.max(0, Number(m.montoDeuda || 0) - (m.deudaAnterior || []).reduce((s, d) => s + d.monto, 0))
   ), 0);
   const utmDelAnio = anioObjetivo === ANIO_COBRO ? utmHistorico : utmAnterior;
+  // "Deuda 2026" arriba y el año en curso abajo.
+  const resumenAnios = [
+    ...[...new Set(aniosConDeudaAnterior)].sort((a, b) => a - b).map((anio) => ({
+      anio,
+      monto: deudasFamilia.reduce((s, m) => s + (m.deudaAnterior || []).filter((d) => d.anio === anio).reduce((t, d) => t + d.monto, 0), 0),
+    })),
+    { anio: ANIO_COBRO, monto: montoAnioEnCurso },
+  ];
 
   // Sin pupilo (socio revisado directo, sin deportistas) la deuda no vive en
   // morososAdmin (deuda de jugadores) sino en sociosMorosos (deuda de cuota
@@ -1039,10 +1051,30 @@ function PerfilTesoreriaPanel({
       )}
 
       {hayDeudaAnioAnterior && (
-        <p className="aviso-anio-anterior mt-15" role="note">
-          <b>Primero se paga lo adeudado {anioObjetivo}.</b> Al quedar al día verás la matrícula y los meses {ANIO_COBRO}
-          {montoAnioEnCurso > 0 ? ` (pendiente ${ANIO_COBRO}: $${montoAnioEnCurso.toLocaleString('es-CL')})` : ''}.
-        </p>
+        <div className="anios-deuda mt-15" role="radiogroup" aria-label="Año a pagar">
+          {resumenAnios.map(({ anio, monto }) => (
+            <button
+              key={anio}
+              type="button"
+              role="radio"
+              aria-checked={anio === anioObjetivo}
+              className={`anio-deuda ${anio === anioObjetivo ? 'activo' : ''} ${monto > 0 ? 'debe' : 'ok'}`}
+              onClick={() => {
+                if (anio === anioObjetivo) return;
+                setAnioElegido(anio);
+                setMesesSeleccionados({});
+                setMesesSocioSeleccionados([]);
+                setMatriculasSeleccionadas([]);
+                setMesesOtrosSocios({});
+                setContableAbierto(true);
+              }}
+            >
+              <strong>{anio < ANIO_COBRO ? `Deuda ${anio}` : `Año ${anio}`}</strong>
+              <span>{monto > 0 ? `$${monto.toLocaleString('es-CL')}` : 'Al día'}</span>
+            </button>
+          ))}
+          <small>Toca un año para ver y pagar sus meses.</small>
+        </div>
       )}
       <section className="panel-contable mt-15" aria-label="Panel contable">
         <button

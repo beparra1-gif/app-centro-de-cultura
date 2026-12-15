@@ -35,18 +35,22 @@ test.afterAll(async () => {
 
 const enMarzo2027 = async (page) => page.clock.setFixedTime(new Date('2027-03-10T12:00:00'));
 
-test('con deuda 2026, Mi Cuenta muestra 2026 primero y avisa lo pendiente de 2027', async ({ page }) => {
+test('con deuda 2026, Mi Cuenta muestra Deuda 2026 y abajo 2027, y se puede pagar cualquiera', async ({ page }) => {
   await enMarzo2027(page);
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   await abrirMiCuenta(page);
-  await expect(page.getByText('Primero se paga lo adeudado 2026.')).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Deuda 2026/ })).toHaveAttribute('aria-checked', 'true');
   // Pendiente 2027: febrero ($30.000) + matrícula vencida ($40.000).
-  await expect(page.locator('.aviso-anio-anterior')).toContainText('pendiente 2027: $70.000');
+  await expect(page.getByRole('radio', { name: /Año 2027/ })).toContainText('$70.000');
   await expect(page.getByRole('button', { name: /Panel contable 2026/ })).toBeVisible();
   await expect(page.locator('.mcd-lineas')).toContainText('Nov, Dic');
   await expect(page.locator('.mcd-total')).toContainText('$60.000');
   await expect(page.getByRole('button', { name: 'Noviembre: por pagar' })).toBeVisible();
   await expect(page.locator('.matricula-bloque')).toHaveCount(0);
+  // Se puede pasar a pagar 2027 sin terminar 2026.
+  await page.getByRole('radio', { name: /Año 2027/ }).click();
+  await expect(page.getByRole('button', { name: /Panel contable 2027/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Febrero: por pagar' })).toBeVisible();
 });
 
 test('al pagar 2026 completo aparecen la matrícula 2027 y febrero; enero no se cobra', async ({ page }) => {
@@ -55,7 +59,7 @@ test('al pagar 2026 completo aparecen la matrícula 2027 y febrero; enero no se 
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   await abrirMiCuenta(page);
   await expect(page.getByRole('button', { name: /Panel contable 2027/ })).toBeVisible();
-  await expect(page.locator('.aviso-anio-anterior')).toHaveCount(0);
+  await expect(page.locator('.anios-deuda')).toHaveCount(0);
   await expect(page.locator('.mcd-lineas')).toContainText('Matrícula 2027');
   await expect(page.locator('.mcd-total')).toContainText('$70.000');
   await expect(page.getByRole('button', { name: /^Enero: anterior/ })).toBeVisible();

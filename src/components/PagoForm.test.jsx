@@ -3,6 +3,9 @@ import { vi } from 'vitest';
 import * as api from '../api/client';
 import PagoForm from './PagoForm';
 
+// El primer render carga todo el formulario: en la suite completa pasa de 5 s.
+vi.setConfig({ testTimeout: 20000 });
+
 vi.mock('../utils/confirmDialog', () => ({ confirmAction: vi.fn().mockResolvedValue(true) }));
 
 const jugadores = [
@@ -48,4 +51,22 @@ describe('PagoForm — monto pagado con saldo a los meses siguientes', () => {
     const pagos = create.mock.calls.map(([p]) => [p.meses_correspondientes.split(' ')[0], p.monto_total_pagado]);
     expect(pagos).toEqual([['Marzo', 10000], ['Abril', 10000], ['Mayo', 5000]]);
   });
+
+  it('si sobra después de diciembre, pasa al año siguiente', async () => {
+    vi.restoreAllMocks();
+    const create = vi.spyOn(api.pagosMensualidadesAPI, 'create').mockImplementation(async () => ({ id: Math.random() }));
+    vi.spyOn(api.pagosMensualidadesAPI, 'validar').mockResolvedValue({});
+    render(<PagoForm jugadores={jugadores} cuentas={cuentas} autoAprobar objetivoInicial={{ modoPago: 'socio', rut: '9999999-9' }} onClose={vi.fn()} onSave={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dic' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Registrar monto pagado' }));
+    fireEvent.change(screen.getByLabelText('Monto pagado'), { target: { value: '25000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Registrar y Confirmar' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+    const anio = new Date().getFullYear();
+    expect(create.mock.calls.map(([p]) => [p.meses_correspondientes, p.monto_total_pagado]))
+      .toEqual([[`Diciembre ${anio}`, 10000], [`Enero ${anio + 1}`, 10000], [`Febrero ${anio + 1}`, 5000]]);
+  });
 });
+

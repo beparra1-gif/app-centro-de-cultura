@@ -45,3 +45,17 @@ describe('rangoAniosCategoria', () => {
     expect(rangoAniosCategoria('SUB-17 / SUB-18', 2026)).toBe('2006–2010');
   });
 });
+
+describe('categorías temporada 2027', () => {
+  it.each([
+    ['2017-03-03', 'SUB-11'], ['2015-03-03', 'SUB-13'], ['2011-03-03', 'SUB-17'], ['2009-03-03', 'SUB-19'],
+    ['2007-03-03', 'SUB-23'], ['2000-03-03', 'ADULTO'],
+  ])('%s → %s', (fecha, esperado) => {
+    expect(categoriaPorNacimiento(fecha, { temporada: 2027 })).toBe(esperado);
+  });
+  it('rangos de años', () => {
+    expect(rangoAniosCategoria('SUB-9', 2027)).toBe('2018 o después');
+    expect(rangoAniosCategoria('SUB-23', 2027)).toBe('2004–2007');
+    expect(rangoAniosCategoria('ADULTO', 2027)).toBe('1987–2003');
+  });
+});
