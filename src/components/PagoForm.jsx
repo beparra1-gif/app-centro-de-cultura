@@ -356,14 +356,36 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   // Pago manual nuevo (super admin): se elige el modo en vez de tipear cada mes.
   const usaModosRegistro = autoAprobar && !pago?.id && !condonar;
   const ordenMeses = [...mesesSeleccionados].sort((a, b) => a - b);
+  // Abono extra (solo en "Registrar pago"): a la misma persona, en los meses NO
+  // marcados que no estén completos. "Lo adeudado" = meses ya vencidos, del más
+  // antiguo (y lo que sobre sigue adelantando); "Próximos" = desde el mes en curso.
+  const hoy = new Date();
+  const ultimoMesVencido = anioSeleccionado < hoy.getFullYear() ? 12 : (anioSeleccionado > hoy.getFullYear() ? 0 : hoy.getMonth());
+  const inicioCobro = (() => {
+    const partes = partesFechaCalendario(modoPago === 'socio' ? cuentaSocioElegida?.fecha_ingreso_socio : jugadorElegido?.fecha_ingreso);
+    // Desde 2027 la mensualidad del deportista parte en febrero (enero = matrícula).
+    const minimo = modoPago === 'socio' ? 1 : primerMesMensualidad(anioSeleccionado);
+    if (!partes || partes.anio < anioSeleccionado) return minimo;
+    return partes.anio > anioSeleccionado ? 13 : Math.max(partes.mes, minimo);
+  })();
+  const mesesLibresAbono = Array.from({ length: 12 }, (_, i) => i + 1).filter((mesNum) => {
+    const resumen = estadoMeses.get(mesNum);
+    return mesNum >= inicioCobro && !mesesSeleccionados.includes(mesNum - 1) && !resumen?.completo && !resumen?.hayRevision;
+  });
   const itemsExtra = opcionesExtra.filter((o) => extrasIncluidos.includes(o.clave)).flatMap((o) => ordenMeses
     .map((idx) => ({ clave: `${o.clave}|${idx}`, idx, opcion: o, faltante: resumenMesExtra(o, idx + 1).faltante }))
     .filter((item) => item.faltante > 0));
   // Orden del abono: mes más antiguo primero; dentro del mes, el deportista elegido y luego los extras.
   const itemsReparto = [...ordenMeses.map((idx) => ({ clave: idx, idx, faltante: montoSugeridoMes(idx + 1) })), ...itemsExtra]
     .sort((a, b) => a.idx - b.idx);
+  // "Registrar monto pagado": lo que sobra tras completar los meses marcados (o,
+  // sin meses marcados, desde el más antiguo adeudado) sigue a los meses
+  // siguientes; el último que alcanza queda con el saldo como abono parcial.
+  const ultimoMarcado = ordenMeses.length ? ordenMeses[ordenMeses.length - 1] + 1 : 0;
+  const itemsSaldo = mesesLibresAbono.filter((m) => m > ultimoMarcado)
+    .map((mesNum) => ({ clave: `abono|${mesNum - 1}`, idx: mesNum - 1, faltante: montoSugeridoMes(mesNum) }));
   const repartoMonto = modoRegistro === 'monto'
-    ? new Map(asignarAbonoEnOrden(Number(montoPagadoTotal) || 0, itemsReparto).map((a) => [a.clave, a.monto]))
+    ? new Map(asignarAbonoEnOrden(Number(montoPagadoTotal) || 0, [...itemsReparto, ...itemsSaldo]).map((a) => [a.clave, a.monto]))
     : new Map();
   // Lo que sobra de un monto mayor a lo adeudado queda en el último mes.
   const totalAsignado = [...repartoMonto.values()].reduce((s, v) => s + v, 0);
@@ -379,28 +401,14 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   };
   const totalExtras = itemsExtra.reduce((s, item) => s + montoExtra(item), 0);
 
-  // Abono extra (solo en "Registrar pago"): a la misma persona, en los meses NO
-  // marcados que no estén completos. "Lo adeudado" = meses ya vencidos, del más
-  // antiguo (y lo que sobre sigue adelantando); "Próximos" = desde el mes en curso.
   const abonoExtraNum = usaModosRegistro && modoRegistro === 'completo' ? Math.max(0, Math.round(Number(abonoExtra) || 0)) : 0;
-  const hoy = new Date();
-  const ultimoMesVencido = anioSeleccionado < hoy.getFullYear() ? 12 : (anioSeleccionado > hoy.getFullYear() ? 0 : hoy.getMonth());
-  const inicioCobro = (() => {
-    const partes = partesFechaCalendario(modoPago === 'socio' ? cuentaSocioElegida?.fecha_ingreso_socio : jugadorElegido?.fecha_ingreso);
-    // Desde 2027 la mensualidad del deportista parte en febrero (enero = matrícula).
-    const minimo = modoPago === 'socio' ? 1 : primerMesMensualidad(anioSeleccionado);
-    if (!partes || partes.anio < anioSeleccionado) return minimo;
-    return partes.anio > anioSeleccionado ? 13 : Math.max(partes.mes, minimo);
-  })();
-  const mesesLibresAbono = Array.from({ length: 12 }, (_, i) => i + 1).filter((mesNum) => {
-    const resumen = estadoMeses.get(mesNum);
-    return mesNum >= inicioCobro && !mesesSeleccionados.includes(mesNum - 1) && !resumen?.completo && !resumen?.hayRevision;
-  });
   const atrasadosAbono = mesesLibresAbono.filter((m) => m <= ultimoMesVencido);
   const proximosAbono = mesesLibresAbono.filter((m) => m > ultimoMesVencido);
   const itemsAbonoExtra = (sentidoAbonoExtra === 'proximo' ? proximosAbono : [...atrasadosAbono, ...proximosAbono])
     .map((mesNum) => ({ clave: `abono|${mesNum - 1}`, idx: mesNum - 1, faltante: montoSugeridoMes(mesNum) }));
-  const repartoAbonoExtra = abonoExtraNum > 0 ? asignarAbonoEnOrden(abonoExtraNum, itemsAbonoExtra) : [];
+  const repartoAbonoExtra = usaModosRegistro && modoRegistro === 'monto'
+    ? [...repartoMonto].filter(([clave]) => String(clave).startsWith('abono|')).map(([clave, monto]) => ({ clave, monto }))
+    : (abonoExtraNum > 0 ? asignarAbonoEnOrden(abonoExtraNum, itemsAbonoExtra) : []);
   const totalAbonoExtra = repartoAbonoExtra.reduce((s, a) => s + a.monto, 0);
   const totalSegunModo = ordenMeses.reduce((s, idx) => s + montoSegunModo(idx), 0) + totalExtras + totalAbonoExtra;
 
@@ -426,7 +434,8 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
       // Validar campos requeridos
       if (modoPago === 'deportista' && !formData.rut_jugador) throw new Error('Selecciona un deportista');
       if (modoPago === 'socio' && !rutCuentaSocio) throw new Error('Selecciona un socio');
-      if (mesesSeleccionados.length === 0) throw new Error('Selecciona al menos un mes para pagar');
+      if (mesesSeleccionados.length === 0 && !(usaModosRegistro && (modoRegistro === 'monto' || abonoExtraNum > 0))) throw new Error('Selecciona al menos un mes para pagar');
+      if (usaModosRegistro && modoRegistro === 'monto' && Number(montoPagadoTotal) > 0 && repartoMonto.size === 0) throw new Error('No hay meses pendientes para abonar en este año.');
       if (abonoExtraNum > 0 && repartoAbonoExtra.length === 0) throw new Error('No hay meses disponibles para el abono: prueba con "Próximos meses".');
 
       // $0 es válido a propósito (ej. un mes que el club decide dejar sin
@@ -1144,7 +1153,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
           {/* Monto pagado — un solo campo si es un mes, uno por mes si son varios
               (cada mes seleccionado queda como su propio registro al guardar,
               con su propio monto — ver handleSubmit). */}
-          {usaModosRegistro && puedeContinuar && mesesSeleccionados.length > 0 && (
+          {usaModosRegistro && puedeContinuar && (
             <div className="form-group pf-modos">
               <div className="segment-control" role="radiogroup" aria-label="Cómo registrar el pago">
                 <button type="button" role="radio" aria-checked={modoRegistro === 'completo'} className={`segment-btn ${modoRegistro === 'completo' ? 'active' : ''}`} onClick={() => setModoRegistro('completo')}>
@@ -1196,10 +1205,10 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
                   );
                 })}
                 {repartoAbonoExtra.map(({ clave, monto }) => {
-                  const item = itemsAbonoExtra.find((i) => i.clave === clave);
+                  const item = [...itemsAbonoExtra, ...itemsSaldo].find((i) => i.clave === clave);
                   return (
                     <li key={clave}>
-                      <span>{MESES[item.idx]} {anioSeleccionado} · abono</span>
+                      <span>{MESES[item.idx]} {anioSeleccionado}{monto < item.faltante ? ' · abono' : ''}</span>
                       <span>${monto.toLocaleString('es-CL')}{monto < item.faltante ? ` (faltan $${(item.faltante - monto).toLocaleString('es-CL')})` : ''}</span>
                     </li>
                   );
@@ -1209,7 +1218,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
               <small className="pf-ayuda">
                 {modoRegistro === 'completo'
                   ? 'Cada mes queda pagado con su cuota (o con lo que le faltaba, si tenía abonos).'
-                  : 'El monto completa los meses en orden, del más antiguo al más nuevo; lo que no alcance queda como abono parcial.'}
+                  : 'El monto completa los meses en orden, del más antiguo al más nuevo; lo que sobre pasa al mes siguiente y el último queda como abono parcial. No hace falta marcar meses.'}
               </small>
             </div>
           )}

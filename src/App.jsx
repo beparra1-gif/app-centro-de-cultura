@@ -3880,6 +3880,7 @@ function App() {
               <SuperAdminPanel
                 rolUsuario={rolUsuario}
                 puedeAdminCompleto={puedeVerPantalla('admin_dashboard')}
+                puedeValidarPagos={puedeVerPantalla('validacion_pagos')}
                 puedeVerCitaciones={puedeVerPantalla('citaciones')}
                 puedeVerResultados={puedeVerPantalla('resultados')}
                 usuarioAutenticado={usuarioAutenticado}

@@ -116,6 +116,7 @@ const esComprobanteImagen = (url = '') => /^data:image\//i.test(url) || /\.(png|
 function SuperAdminPanel({
   rolUsuario,
   puedeAdminCompleto,
+  puedeValidarPagos = false,
   puedeVerCitaciones,
   puedeVerResultados,
   usuarioAutenticado,
@@ -197,6 +198,8 @@ function SuperAdminPanel({
   const esAdmin = rolActual === 'admin';
   const esSuperAdmin = rolActual === 'super_admin';
   const puedeGestionarCitacionesComoAdmin = esAdmin || esSuperAdmin;
+  // Pago manual: admin, super admin y quien tenga Validación Pagos (tesorero).
+  const puedePagoManual = esAdmin || esSuperAdmin || puedeValidarPagos;
 
   const totalSocios = (cuentasAdmin || []).filter((c) => Boolean(c.es_socio)).length;
   const totalDeportistas = (jugadoresAdmin || []).length;
@@ -3698,7 +3701,7 @@ function SuperAdminPanel({
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} />
           <div className="tesoreria-cabecera">
             <h2>Tesorería</h2>
-            {rolUsuario === 'super_admin' && (
+            {puedePagoManual && (
               <button
                 type="button"
                 className="btn-electric tesoreria-btn-pago"
@@ -4225,7 +4228,7 @@ function SuperAdminPanel({
               )}
               <TesoreriaCuentasPanel
                 filas={cuentasQuePagan}
-                puedeRegistrarPago={rolUsuario === 'super_admin'}
+                puedeRegistrarPago={puedePagoManual}
                 onRegistrarPago={abrirPagoManualTesoreria}
                 onVerCuenta={verCuentaTesoreria}
                 onAvisar={(fila) => avisarMoroso(filaComoMoroso(fila))}
@@ -4272,7 +4275,7 @@ function SuperAdminPanel({
             utmAnterior={utmAnterior}
             cuentaActivaAdmin={cuentaTesoreriaAdmin}
             setCuentaActivaAdmin={setCuentaTesoreriaAdmin}
-            onIrAPagoManual={rolUsuario === 'super_admin' ? () => {
+            onIrAPagoManual={puedePagoManual ? () => {
               const cuenta = cuentaTesoreriaAdmin;
               const pupilo = pupiloTesoreriaAdmin;
               if (pupilo) abrirPagoManualTesoreria({ modoPago: 'deportista', rut: pupilo.rut });
@@ -6101,7 +6104,7 @@ function SuperAdminPanel({
           pagos={pagosMensualidadesAdmin || []}
           morosos={morososAdmin}
           sociosMorosos={sociosMorosos}
-          puedeRegistrarPago={rolUsuario === 'super_admin'}
+          puedeRegistrarPago={puedePagoManual}
           puedeBorrarPagos={esAdmin || esSuperAdmin}
           onPagosCambiados={async () => { if (typeof recargarPagosMensualidades === 'function') await recargarPagosMensualidades(); }}
           puedeEditarHermanos={esAdmin || esSuperAdmin}
