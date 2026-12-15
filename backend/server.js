@@ -8213,13 +8213,20 @@ const guardarConfigImportacion = async (cambios, actor = null) => {
 // temporada (enero) o de tabla del club (REGLAS_CATEGORIAS), la categoría de
 // quien tiene fecha de nacimiento se recalcula UNA vez y las asignaciones de
 // staff con la categoría antigua "SUB-17 / SUB-18" pasan a las nuevas.
-const REGLAS_CATEGORIAS = 'sub17-19-23-adulto';
+const REGLAS_CATEGORIAS = 'sub17-19-23-adulto-v2';
 const recalcularCategoriasTemporada = async () => {
   await asegurarTablaConfiguracion();
   const temporada = new Date().getFullYear();
   const fila = (await pool.query("SELECT valor FROM configuracion_sistema WHERE clave = 'categorias_temporada'")).rows[0];
   if ((Number(fila?.valor?.temporada) || 0) >= temporada && fila?.valor?.reglas === REGLAS_CATEGORIAS) return 0;
-  let cambiados = 0;
+  // Sin fecha de nacimiento y con la categoría antigua "SUB-17 / SUB-18":
+  // quedan en SUB-17 con fecha 1 de enero del primer año de ese tramo (2009 en 2026).
+  const sinFecha = await pool.query(
+    `UPDATE jugadores SET categoria = 'SUB-17', fecha_nacimiento = make_date($1::int, 1, 1)
+     WHERE fecha_nacimiento IS NULL AND categoria ~* '^\\s*sub-17\\s*/\\s*sub-18\\s*$'`,
+    [temporada - 17]
+  );
+  let cambiados = sinFecha.rowCount || 0;
   const { rows } = await pool.query('SELECT rut_jugador, categoria, fecha_nacimiento::text AS fecha FROM jugadores WHERE fecha_nacimiento IS NOT NULL');
   for (const j of rows) {
     const nueva = categoriaPorNacimiento(j.fecha, temporada);
@@ -8237,9 +8244,9 @@ const recalcularCategoriasTemporada = async () => {
   await pool.query(
     `INSERT INTO configuracion_sistema (clave, valor, updated_at) VALUES ('categorias_temporada', $1, NOW())
      ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = NOW()`,
-    [JSON.stringify({ temporada, reglas: REGLAS_CATEGORIAS, cambiados, staffMigrados: staff.rows.length })]
+    [JSON.stringify({ temporada, reglas: REGLAS_CATEGORIAS, cambiados, sinFechaCompletados: sinFecha.rowCount || 0, staffMigrados: staff.rows.length })]
   );
-  if (cambiados || staff.rows.length) console.log(`📋 Categorías recalculadas: ${cambiados} deportista(s), ${staff.rows.length} staff con asignaciones migradas.`);
+  if (cambiados || staff.rows.length) console.log(`📋 Categorías recalculadas: ${cambiados} deportista(s) (${sinFecha.rowCount || 0} sin fecha pasados a SUB-17), ${staff.rows.length} staff con asignaciones migradas.`);
   return cambiados;
 };
 cron.schedule('10 5 * * *', () => {
