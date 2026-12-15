@@ -56,7 +56,7 @@ export const JUGADORES = {
   // Pupilo del apoderado de prueba.
   pupilo: { rut: rut(BASE + 10), nombres: 'E2E Pupilo', apellido: 'Prueba', rama: 'MASCULINA', categoria: 'SUB-13', fecha_nacimiento: '2013-03-15' },
   // Ficha propia de la cuenta "jugador" (mismo RUT), mayor de 13.
-  propio: { rut: CUENTAS.jugador.rut, nombres: 'E2E Jugador', apellido: 'Prueba', rama: 'FEMENINA', categoria: 'SUB-17 / SUB-18', fecha_nacimiento: '2009-06-01' },
+  propio: { rut: CUENTAS.jugador.rut, nombres: 'E2E Jugador', apellido: 'Prueba', rama: 'FEMENINA', categoria: 'SUB-17', fecha_nacimiento: '2009-06-01' },
   // Hijo del socio+apoderado: la familia paga cuota de socio Y mensualidad.
   hijoSocio: { rut: rut(BASE + 11), nombres: 'E2E HijoSocio', apellido: 'Prueba', rama: 'MASCULINA', categoria: 'SUB-15', fecha_nacimiento: '2011-08-20', apoderado: 'socio_apoderado' },
 };

@@ -1,5 +1,5 @@
 const express = require('express');
-const { asignarCategoriaPorEdad, categoriaPorNacimiento } = require('./lib/categoriaPorEdad');
+const { asignarCategoriaPorEdad, categoriaPorNacimiento, migrarAsignacionesStaff } = require('./lib/categoriaPorEdad');
 const { normalizarTelefonoChile, normalizarTelefonosBody } = require('./lib/telefonoChile');
 const { leerAlcance, sinRestriccion, enAlcance } = require('./lib/alcanceStaff');
 const { partidoVisiblePara } = require('./lib/audienciaPartido');
@@ -8209,32 +8209,37 @@ const guardarConfigImportacion = async (cambios, actor = null) => {
   return nuevo;
 };
 
-// Cambio de temporada (enero): la categoría guardada de quien tiene fecha de
-// nacimiento se recalcula UNA vez por año (clave 'categorias_temporada').
-// Sin registro previo solo anota el año: no pisa hoy categorías puestas a mano.
+// Categorías por año de nacimiento (lib/categoriaPorEdad.js): al cambiar de
+// temporada (enero) o de tabla del club (REGLAS_CATEGORIAS), la categoría de
+// quien tiene fecha de nacimiento se recalcula UNA vez y las asignaciones de
+// staff con la categoría antigua "SUB-17 / SUB-18" pasan a las nuevas.
+const REGLAS_CATEGORIAS = 'sub17-19-23-adulto';
 const recalcularCategoriasTemporada = async () => {
   await asegurarTablaConfiguracion();
   const temporada = new Date().getFullYear();
   const fila = (await pool.query("SELECT valor FROM configuracion_sistema WHERE clave = 'categorias_temporada'")).rows[0];
-  const anterior = Number(fila?.valor?.temporada) || 0;
-  if (anterior >= temporada) return 0;
+  if ((Number(fila?.valor?.temporada) || 0) >= temporada && fila?.valor?.reglas === REGLAS_CATEGORIAS) return 0;
   let cambiados = 0;
-  if (anterior) {
-    const { rows } = await pool.query('SELECT rut_jugador, categoria, fecha_nacimiento::text AS fecha FROM jugadores WHERE fecha_nacimiento IS NOT NULL');
-    for (const j of rows) {
-      const nueva = categoriaPorNacimiento(j.fecha, temporada);
-      if (nueva && nueva !== j.categoria) {
-        await pool.query('UPDATE jugadores SET categoria = $1 WHERE rut_jugador = $2', [nueva, j.rut_jugador]);
-        cambiados += 1;
-      }
+  const { rows } = await pool.query('SELECT rut_jugador, categoria, fecha_nacimiento::text AS fecha FROM jugadores WHERE fecha_nacimiento IS NOT NULL');
+  for (const j of rows) {
+    const nueva = categoriaPorNacimiento(j.fecha, temporada);
+    if (nueva && nueva !== j.categoria) {
+      await pool.query('UPDATE jugadores SET categoria = $1 WHERE rut_jugador = $2', [nueva, j.rut_jugador]);
+      cambiados += 1;
     }
-    if (cambiados) sheetsSyncManager.enqueueTable('jugadores');
   }
+  if (cambiados) sheetsSyncManager.enqueueTable('jugadores');
+  const staff = await pool.query("SELECT id, categorias_asignadas FROM cuentas WHERE categorias_asignadas::text ILIKE '%SUB-17 / SUB-18%'");
+  for (const c of staff.rows) {
+    await pool.query('UPDATE cuentas SET categorias_asignadas = $1::jsonb WHERE id = $2', [JSON.stringify(migrarAsignacionesStaff(c.categorias_asignadas)), c.id]);
+  }
+  if (staff.rows.length) sheetsSyncManager.enqueueTable('cuentas');
   await pool.query(
     `INSERT INTO configuracion_sistema (clave, valor, updated_at) VALUES ('categorias_temporada', $1, NOW())
      ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, updated_at = NOW()`,
-    [JSON.stringify({ temporada, cambiados })]
+    [JSON.stringify({ temporada, reglas: REGLAS_CATEGORIAS, cambiados, staffMigrados: staff.rows.length })]
   );
+  if (cambiados || staff.rows.length) console.log(`📋 Categorías recalculadas: ${cambiados} deportista(s), ${staff.rows.length} staff con asignaciones migradas.`);
   return cambiados;
 };
 cron.schedule('10 5 * * *', () => {

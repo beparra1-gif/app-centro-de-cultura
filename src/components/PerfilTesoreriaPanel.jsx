@@ -507,9 +507,9 @@ function PerfilTesoreriaPanel({
     esSocioApoderado: esSocio || pupilosActivos.some((p) => Boolean(p.apoderado_socio)),
     montoAcordado: montoAcordadoFamilia,
   };
-  const obtenerCuotaMensualPupilo = (pupilo = {}, mes = null) => (
+  const obtenerCuotaMensualPupilo = (pupilo = {}, mes = null, anio = anioObjetivo) => (
     mes
-      ? obtenerCuotaJugador(pupilo, calcularCuotaDeportistasFamilia({ ...parametrosFamiliaPagos, mes: claveMesAnio(anioObjetivo, mes) }).cuotaReferencial, claveMesAnio(anioObjetivo, mes))
+      ? obtenerCuotaJugador(pupilo, calcularCuotaDeportistasFamilia({ ...parametrosFamiliaPagos, mes: claveMesAnio(anio, mes) }).cuotaReferencial, claveMesAnio(anio, mes))
       : obtenerCuotaJugador(pupilo, cuotaDeportistaReferencial)
   );
 
@@ -587,16 +587,19 @@ function PerfilTesoreriaPanel({
   // cuota (un hijo o la de socio: van a cuentas bancarias distintas) y completa
   // lo adeudado del más antiguo al más nuevo, o adelanta desde este mes.
   const opcionesAbono = [
-    ...(esSocio ? [{ clave: 'socio', etiqueta: 'Cuota de socio', resumenDe: resumenMesSocio, concepto: 'Mensualidad Socio', rutJugador: null, marcados: mesesSocioSeleccionados }] : []),
+    ...(esSocio ? [{ clave: 'socio', etiqueta: 'Cuota de socio', resumenDe: resumenMesSocio, concepto: 'Mensualidad Socio', rutJugador: null, rutPagos: cuentaActual?.rut, marcados: mesesSocioSeleccionados, cuotaSiguiente: () => cuotaSocio }] : []),
     ...otrosSocios.map((c) => ({
       clave: `socio-${c.rut}`, etiqueta: `Cuota de socio · ${`${c.nombres || ''} ${c.apellido_paterno || ''}`.trim()}`,
       resumenDe: (m) => resumenMesOtroSocio(c, m), concepto: 'Mensualidad Socio', rutJugador: null, rutPagos: c.rut, correo: c.correo,
       marcados: mesesOtrosSocios[c.rut] || [],
+      cuotaSiguiente: () => Math.round(Number(c.monto_mensual_base || 0) || (Number(c.utm_valor_referencia || 0) || Number(utmVigente?.valor) || 71649) * 0.3),
     })),
     ...pupilosActivos.map((pupilo) => ({
       clave: `p-${pupilo.rut}`, etiqueta: pupilo.nombre || `${pupilo.nombres || ''} ${pupilo.apellido_paterno || ''}`.trim() || 'Deportista',
       resumenDe: (m) => resumenMesPupilo(pupilo, m), concepto: 'Mensualidad', rutJugador: pupilo.rut,
       marcados: mesesSeleccionados[pupilo.rut] || [],
+      sinCargo: noDebeMensualidad(pupilo),
+      cuotaSiguiente: (m) => obtenerCuotaMensualPupilo(pupilo, m, anioObjetivo + 1),
     })),
   ];
   const opcionAbono = opcionesAbono.find((o) => o.clave === destinoAbono) || opcionesAbono[0] || null;
@@ -610,11 +613,34 @@ function PerfilTesoreriaPanel({
     // Lo que sobre después de lo adeudado sigue adelantando meses.
     return sentidoAbono === 'proximo' ? proximos : [...atrasados, ...proximos];
   })();
-  const itemsAbono = opcionAbono ? mesesParaAbono.map((mesNumero) => ({
-    clave: `abono-${opcionAbono.clave}-${mesNumero}`, mesNumero, orden: mesNumero * 10 + 9, concepto: opcionAbono.concepto,
-    rutJugador: opcionAbono.rutJugador, rutPagos: opcionAbono.rutPagos, correo: opcionAbono.correo,
-    faltante: opcionAbono.resumenDe(mesNumero).faltante,
-  })) : [];
+  // Lo que sobre después de diciembre pasa como abono al año siguiente, a los
+  // meses que aún no tienen ningún pago de esa cuota.
+  const anioSiguienteAbono = anioObjetivo + 1;
+  const mesesSiguientesAbono = (() => {
+    if (!opcionAbono || opcionAbono.sinCargo) return [];
+    const esSocioOpc = opcionAbono.concepto === 'Mensualidad Socio';
+    const rut = normalizarRutComparacion(opcionAbono.rutJugador || opcionAbono.rutPagos || '');
+    if (!rut) return [];
+    const conPago = new Set((pagosMensualidadesAdmin || []).filter((p) => (
+      !esPagoInvalidoLegacy(p) && !esPagoMatricula(p) && esPagoCuotaSocio(p) === esSocioOpc
+      && (esSocioOpc ? normalizarRutComparacion(p.rut_pagos) === rut : [p.rut_jugador, p.rut_pagos].some((r) => normalizarRutComparacion(r) === rut))
+      && Number((String(p.meses_correspondientes || '').match(/(20\d{2})/) || [])[1]) === anioSiguienteAbono
+    )).map((p) => getMesNumero(String(p.meses_correspondientes).trim().split(/[\s-]+/)[0])));
+    const desde = esSocioOpc ? 1 : primerMesMensualidad(anioSiguienteAbono);
+    return mesesBase.map((_, i) => i + 1).filter((m) => m >= desde && !conPago.has(m));
+  })();
+  const itemsAbono = opcionAbono ? [
+    ...mesesParaAbono.map((mesNumero) => ({
+      clave: `abono-${opcionAbono.clave}-${mesNumero}`, mesNumero, orden: mesNumero * 10 + 9, concepto: opcionAbono.concepto,
+      rutJugador: opcionAbono.rutJugador, rutPagos: opcionAbono.rutPagos, correo: opcionAbono.correo,
+      faltante: opcionAbono.resumenDe(mesNumero).faltante,
+    })),
+    ...mesesSiguientesAbono.map((mesNumero) => ({
+      clave: `abono-${opcionAbono.clave}-${anioSiguienteAbono}-${mesNumero}`, mesNumero, anio: anioSiguienteAbono, orden: 200 + mesNumero * 10 + 9,
+      concepto: opcionAbono.concepto, rutJugador: opcionAbono.rutJugador, rutPagos: opcionAbono.rutPagos, correo: opcionAbono.correo,
+      faltante: opcionAbono.cuotaSiguiente(mesNumero),
+    })),
+  ] : [];
   const repartoAbono = montoAbonoNum > 0 ? asignarAbonoEnOrden(montoAbonoNum, itemsAbono) : [];
   const abonoEsSocio = opcionAbono?.concepto === 'Mensualidad Socio';
   const hayAlgoQuePagar = totalMesesSeleccionados > 0 || repartoAbono.length > 0 || matriculasAPagar.length > 0;
@@ -805,7 +831,7 @@ function PerfilTesoreriaPanel({
           ...(item.rutPagos ? { rut_pagos: item.rutPagos, correo_apoderado: item.correo || payloadBase.correo_apoderado } : {}),
           rut_jugador: item.rutJugador,
           concepto_pago: item.concepto,
-          meses_correspondientes: `${mesTexto}-${anioObjetivo}`,
+          meses_correspondientes: `${mesTexto}-${item.anio || anioObjetivo}`,
           monto_total_pagado: montoItem,
         });
         pagosCreados.push(pagoCreado);
@@ -1351,7 +1377,7 @@ function PerfilTesoreriaPanel({
                         ? <>Se abona{opcionesAbono.length > 1 ? ` a ${opcionAbono.etiqueta}` : ''}: {repartoAbono.map((a) => {
                           const item = itemsAbono.find((i) => i.clave === a.clave);
                           const completa = a.monto >= item.faltante;
-                          return `${mesesBase[item.mesNumero - 1]} $${a.monto.toLocaleString('es-CL')}${completa ? ' (completo)' : ` (faltan $${(item.faltante - a.monto).toLocaleString('es-CL')})`}`;
+                          return `${mesesBase[item.mesNumero - 1]}${item.anio ? ` ${item.anio}` : ''} $${a.monto.toLocaleString('es-CL')}${completa ? ' (completo)' : ` (faltan $${(item.faltante - a.monto).toLocaleString('es-CL')})`}`;
                         }).join(' · ')}</>
                         : 'No hay meses disponibles para este abono: elige otra cuota o "Próximos meses".'}
                     </p>

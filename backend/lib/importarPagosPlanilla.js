@@ -112,7 +112,9 @@ const parsearFechaNacimiento = (texto = '') => {
   if (mes < 1 || mes > 12 || d < 1 || d > 31 || a < 1990 || a > ANIO) return null;
   return `${a}-${String(mes).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 };
-// La planilla usa "U-17 / U-18"; la base, "SUB-17 / SUB-18".
+const { categoriaPorNacimiento } = require('./categoriaPorEdad');
+
+// La planilla usa "U-17"; la base, "SUB-17".
 const mapearCategoria = (texto = '') => String(texto || '').trim().replace(/\bU-?(\d+)/gi, 'SUB-$1').toUpperCase();
 // "NOMBRE1 NOMBRE2 APELLIDO1 APELLIDO2" → nombres / paterno / materno.
 const dividirNombre = (texto = '') => {
@@ -278,7 +280,8 @@ const planificarImportacion = ({
       ...dividirNombre(b.nombreCompleto),
       fecha_nacimiento: parsearFechaNacimiento(b.fechaTexto),
       rama: b.rama || null,
-      categoria: b.categoria || null,
+      // La categoría sale de la fecha (tabla del club); la de la planilla solo sin fecha.
+      categoria: categoriaPorNacimiento(parsearFechaNacimiento(b.fechaTexto), hoy.getFullYear()) || b.categoria || null,
       correo_apoderado: b.correoApoderado || null,
       fecha_ingreso: `${mesIngreso ? anioIngreso : ANIO}-${String(mes).padStart(2, '0')}-01`,
       apoderado_socio: pistasSocio.has(rut),

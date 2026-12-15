@@ -9,13 +9,14 @@ describe('categoriaPorNacimiento (temporada 2026)', () => {
     ['2016-01-01', 'SUB-11'], ['2015-06-15', 'SUB-11'],
     ['2014-05-05', 'SUB-13'], ['2013-01-01', 'SUB-13'],
     ['2012-08-20', 'SUB-15'], ['2011-02-02', 'SUB-15'],
-    ['2010-12-31', 'SUB-17 / SUB-18'], ['2006-01-01', 'SUB-17 / SUB-18'],
+    ['2010-12-31', 'SUB-17'], ['2009-01-01', 'SUB-17'], ['2008-06-06', 'SUB-19'], ['2007-01-01', 'SUB-19'],
+    ['2006-12-31', 'SUB-23'], ['2003-01-01', 'SUB-23'], ['2002-12-31', 'ADULTO'], ['1986-01-01', 'ADULTO'],
   ])('%s → %s', (fecha, categoria) => {
     expect(categoriaPorNacimiento(fecha, t2026)).toBe(categoria);
   });
 
   it('fuera de los tramos o sin fecha: sin categoría automática', () => {
-    expect(categoriaPorNacimiento('2005-12-31', t2026)).toBeNull();
+    expect(categoriaPorNacimiento('1985-12-31', t2026)).toBeNull();
     expect(categoriaPorNacimiento('', t2026)).toBeNull();
     expect(categoriaPorNacimiento(null, t2026)).toBeNull();
     expect(categoriaPorNacimiento('2025-01-01', t2026)).toBeNull();
@@ -42,7 +43,9 @@ describe('rangoAniosCategoria', () => {
   it('describe los años de cada categoría', () => {
     expect(rangoAniosCategoria('SUB-9', 2026)).toBe('2017 o después');
     expect(rangoAniosCategoria('SUB-11', 2026)).toBe('2015–2016');
-    expect(rangoAniosCategoria('SUB-17 / SUB-18', 2026)).toBe('2006–2010');
+    expect(rangoAniosCategoria('SUB-17', 2026)).toBe('2009–2010');
+    expect(rangoAniosCategoria('SUB-23', 2026)).toBe('2003–2006');
+    expect(rangoAniosCategoria('ADULTO', 2026)).toBe('1986–2002');
   });
 });
 

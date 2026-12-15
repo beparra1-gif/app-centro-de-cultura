@@ -26,17 +26,17 @@ test('super admin asigna categorías por rama a un entrenador desde la ventana',
   await fila.click();
   const ventana = page.getByRole('dialog', { name: /E2E Staff/ });
   await ventana.getByLabel('SUB-13 Masculina', { exact: true }).check();
-  await ventana.getByLabel('SUB-17 / SUB-18 Femenina', { exact: true }).check();
+  await ventana.getByLabel('SUB-17 Femenina', { exact: true }).check();
   await expect(ventana.getByText('Quedará a cargo de:')).toBeVisible();
-  await expect(ventana).toContainText('Femenina: SUB-17 / SUB-18 · Masculina: SUB-13');
+  await expect(ventana).toContainText('Femenina: SUB-17 · Masculina: SUB-13');
   await foto(page, '2-ventana-asignar');
   await ventana.getByRole('button', { name: 'Guardar' }).click();
   await expect(ventana).toBeHidden();
-  await expect(fila).toContainText('Femenina: SUB-17 / SUB-18 · Masculina: SUB-13');
+  await expect(fila).toContainText('Femenina: SUB-17 · Masculina: SUB-13');
   await foto(page, '3-guardado');
 
   const { rows: [c] } = await pool.query('SELECT categorias_asignadas, ramas_asignadas FROM cuentas WHERE rut = $1', [CUENTAS.staff.rut]);
-  expect(c).toEqual({ categorias_asignadas: ['MASCULINA|SUB-13', 'FEMENINA|SUB-17 / SUB-18'], ramas_asignadas: [] });
+  expect(c).toEqual({ categorias_asignadas: ['MASCULINA|SUB-13', 'FEMENINA|SUB-17'], ramas_asignadas: [] });
 
   await page.getByRole('tab', { name: 'Por categoría' }).click();
   await expect(page.locator('.sc-categoria', { hasText: 'SUB-13 · Masculina' }).locator('.sc-chips')).toContainText('E2E Staff');
@@ -61,7 +61,7 @@ test('Muro: ficha del staff técnico con nivel y categorías agrupadas por rama'
   const ventana = page.getByRole('dialog', { name: /E2E Staff/ });
   await ventana.getByLabel('Nivel de entrenador oficial').fill('Entrenador Nivel 2 FEB');
   await ventana.getByLabel('SUB-13 Masculina', { exact: true }).check();
-  await ventana.getByLabel('SUB-17 / SUB-18 Femenina', { exact: true }).check();
+  await ventana.getByLabel('SUB-17 Femenina', { exact: true }).check();
   await ventana.getByRole('button', { name: 'Guardar' }).click();
   await expect(ventana).toBeHidden();
   const { rows: [c] } = await pool.query('SELECT nivel_entrenador FROM cuentas WHERE rut = $1', [CUENTAS.staff.rut]);
@@ -72,7 +72,7 @@ test('Muro: ficha del staff técnico con nivel y categorías agrupadas por rama'
   const ficha = page.locator('.ms-ficha', { hasText: 'E2E' }).filter({ hasText: 'Entrenador Nivel 2 FEB' });
   await expect(ficha).toBeVisible({ timeout: 15000 });
   await expect(ficha).toContainText('Femenina');
-  await expect(ficha).toContainText('SUB-17/18');
+  await expect(ficha).toContainText('SUB-17');
   await expect(ficha).toContainText('Masculina');
   await foto(page, '5-muro-staff');
   await pool.query("UPDATE cuentas SET categorias_asignadas = '[]', ramas_asignadas = '[]', nivel_entrenador = NULL WHERE rut = $1", [CUENTAS.staff.rut]);

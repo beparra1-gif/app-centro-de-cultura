@@ -84,3 +84,23 @@ test('mes completo + abono a los próximos meses, con un solo comprobante', asyn
   )).rows.map((r) => [r.meses_correspondientes, Number(r.monto_total_pagado)]);
   expect(filas).toEqual([['mar-2026', 30000], [`${mesActual.toLowerCase()}-2026`, 10000]]);
 });
+
+test('lo que sobra después de diciembre pasa como abono al año siguiente', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-10T12:00:00'));
+  const { rows: [{ max }] } = await pool.query('SELECT COALESCE(MAX(id), 0) AS max FROM pagos_mensualidades');
+  await irAMiCuenta(page);
+  await page.getByLabel(/Agregar un abono/).fill('50000');
+  await page.getByRole('radio', { name: 'Próximos meses' }).click();
+  // Después de diciembre sigue en 2027, desde febrero (enero = matrícula).
+  await expect(page.locator('.abono-reparto')).toContainText('Feb 2027 $');
+  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
+  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+
+  const filas = (await pool.query(
+    'SELECT meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND id > $2 ORDER BY id',
+    [JUGADORES.pupilo.rut, max]
+  )).rows.map((r) => [r.meses_correspondientes, Number(r.monto_total_pagado)]);
+  expect(filas.map(([m]) => m)).toContain('feb-2027');
+  expect(filas.every(([m]) => /-(2026|2027)$/.test(m))).toBe(true);
+  expect(filas.reduce((suma, [, m]) => suma + m, 0)).toBe(50000);
+});
