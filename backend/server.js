@@ -6661,6 +6661,45 @@ const ensureSolicitudesBajaTable = async () => {
   await pool.query('CREATE INDEX IF NOT EXISTS idx_solicitudes_baja_estado ON solicitudes_baja_jugador (estado)');
 };
 
+// Nombres y datos de personas siempre en MAYÚSCULAS, entren por donde entren
+// (formularios, importadores, planilla). translate() cubre tildes/ñ aunque la BD
+// tenga locale C. Correos, claves, RUT y URLs no se tocan.
+const CAMPOS_MAYUSCULAS = {
+  jugadores: ['nombres', 'apellido_paterno', 'apellido_materno', 'colegio', 'club_anterior',
+    'nombre_emergencia', 'parentesco_emergencia', 'parentesco_apoderado'],
+  cuentas: ['nombres', 'apellido_paterno', 'apellido_materno', 'direccion', 'comuna', 'profesion_oficio',
+    'nombre_segundo_contacto', 'parentesco_segundo_contacto'],
+  staff: ['nombres', 'apellido_paterno', 'apellido_materno'],
+};
+const ensureMayusculasPersonas = async () => {
+  await pool.query(`
+    CREATE OR REPLACE FUNCTION a_mayusculas(t TEXT) RETURNS TEXT LANGUAGE sql IMMUTABLE AS
+    $$ SELECT UPPER(translate(t, 'áéíóúüñàèìòù', 'ÁÉÍÓÚÜÑÀÈÌÒÙ')) $$
+  `);
+  for (const [tabla, campos] of Object.entries(CAMPOS_MAYUSCULAS)) {
+    if (!(await pool.query('SELECT to_regclass($1) AS t', [tabla])).rows[0].t) continue;
+    const existentes = (await pool.query(
+      'SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND column_name = ANY($2)',
+      [tabla, campos],
+    )).rows.map((r) => r.column_name);
+    if (!existentes.length) continue;
+    await pool.query(`
+      CREATE OR REPLACE FUNCTION mayusculas_${tabla}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        ${existentes.map((c) => `NEW.${c} := a_mayusculas(NEW.${c});`).join('\n        ')}
+        RETURN NEW;
+      END $$
+    `);
+    await pool.query(`DROP TRIGGER IF EXISTS trg_mayusculas_${tabla} ON ${tabla}`);
+    await pool.query(`CREATE TRIGGER trg_mayusculas_${tabla} BEFORE INSERT OR UPDATE ON ${tabla} FOR EACH ROW EXECUTE FUNCTION mayusculas_${tabla}()`);
+    // Lo ya guardado: tocar solo filas con minúsculas; el trigger las convierte.
+    const { rowCount } = await pool.query(
+      `UPDATE ${tabla} SET ${existentes[0]} = ${existentes[0]} WHERE ${existentes.map((c) => `${c} IS DISTINCT FROM a_mayusculas(${c})`).join(' OR ')}`,
+    );
+    if (rowCount) console.log(`🔠 ${tabla}: ${rowCount} fila(s) pasadas a mayúsculas`);
+  }
+};
+
 const buscarJugadorPorRut = async (db, rut) => (await db.query(
   "SELECT * FROM jugadores WHERE REPLACE(REPLACE(UPPER(rut_jugador), '.', ''), '-', '') = $1 LIMIT 1",
   [normalizarRutParaComparar(rut)]
@@ -14593,8 +14632,8 @@ app.listen(PORT, () => {
     console.error('❌ Error verificando tabla solicitudes_baja_jugador:', error.message);
   });
 
-  ensureStaffTable().catch((error) => {
-    console.error('❌ Error verificando tabla staff:', error.message);
+  ensureStaffTable().then(ensureMayusculasPersonas).catch((error) => {
+    console.error('❌ Error verificando tabla staff / mayúsculas:', error.message);
   });
 
   ensureCitacionesTables().catch((error) => {

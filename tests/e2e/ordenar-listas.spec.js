@@ -23,13 +23,13 @@ test('informe de deportistas: por edad sin agrupar, y se puede invertir', async 
   await expect(tabla.locator('.id-grupo')).toHaveCount(0);
   const filas = tabla.locator('tbody th.id-nombre');
   let orden = await nombresEn(filas);
-  expect(orden[0]).toMatch(/E2E Pupilo/);
-  expect(orden[orden.length - 1]).toMatch(/E2E Jugador/);
+  expect(orden[0]).toMatch(/E2E Pupilo/i);
+  expect(orden[orden.length - 1]).toMatch(/E2E Jugador/i);
   await expect(page.locator('.id-cabecera p')).toContainText('Orden: Edad (Menor edad primero)');
 
   await page.getByRole('button', { name: /Invertir orden/ }).click();
   orden = await nombresEn(filas);
-  expect(orden[0]).toMatch(/E2E Jugador/);
+  expect(orden[0]).toMatch(/E2E Jugador/i);
 });
 
 test('Usuarios y Cuentas: deportistas por fecha de nacimiento', async ({ page }) => {
@@ -38,8 +38,8 @@ test('Usuarios y Cuentas: deportistas por fecha de nacimiento', async ({ page })
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E');
   await page.getByLabel('Ordenar por').selectOption('nacimiento');
   const nombres = await nombresEn(page.locator('.fp-nombre-link'));
-  expect(nombres[0]).toMatch(/E2E Jugador/);
-  expect(nombres[nombres.length - 1]).toMatch(/E2E Pupilo/);
+  expect(nombres[0]).toMatch(/E2E Jugador/i);
+  expect(nombres[nombres.length - 1]).toMatch(/E2E Pupilo/i);
 });
 
 test('Tesorería Por cobrar: ordenar por apellido A→Z', async ({ page }) => {

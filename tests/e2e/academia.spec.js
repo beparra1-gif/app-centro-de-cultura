@@ -157,13 +157,13 @@ test('staff ve el dashboard y evalúa (técnica y psicomotriz) solo su categorí
   await page.getByPlaceholder('Ej: Excelente visión de juego perimetral').fill('Buen tiro');
   await page.getByPlaceholder('Ej: Transición defensiva lenta').fill('Defensa');
   await page.getByRole('button', { name: /Emitir Evaluación Formal/ }).click();
-  await expect(page.getByText(/Evaluación guardada para E2E Pupilo/)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/Evaluación guardada para E2E Pupilo/i)).toBeVisible({ timeout: 10000 });
 
   await page.getByRole('button', { name: 'Psicomotriz', exact: true }).click();
   await page.locator('select', { has: page.locator('option', { hasText: 'Derecha definida' }) }).selectOption('derecha');
   await page.getByPlaceholder(/Buena disociación/).fill('Buen equilibrio');
   await page.getByRole('button', { name: /Emitir Evaluación Formal/ }).click();
-  await expect(page.getByText(/Evaluación guardada para E2E Pupilo/).last()).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/Evaluación guardada para E2E Pupilo/i).last()).toBeVisible({ timeout: 10000 });
 
   const { rows } = await pool.query('SELECT tipo_evaluacion, lateralidad FROM evaluaciones WHERE rut_jugador = $1 ORDER BY id_evaluacion', [JUGADORES.pupilo.rut]);
   expect(rows).toHaveLength(2);

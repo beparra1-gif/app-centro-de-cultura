@@ -43,17 +43,17 @@ test('Ver ficha: datos, pagos y navegación deportista ↔ apoderado', async ({ 
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HijoSocio');
   await page.getByRole('button', { name: /Ver ficha/ }).first().click();
   const ficha = page.getByRole('dialog');
-  await expect(ficha.getByRole('heading', { name: /E2E HijoSocio/ })).toBeVisible();
+  await expect(ficha.getByRole('heading', { name: /E2E HijoSocio/i })).toBeVisible();
   await expect(ficha.getByText('Hijo de socio', { exact: true })).toBeVisible();
   // Hijo único de socia: $15.000.
   await expect(ficha.getByText('$15.000 (hijo de socio)')).toBeVisible();
   await ficha.getByRole('tab', { name: /Pagos/ }).click();
   await expect(ficha.getByText('Mensualidad 2026')).toBeVisible();
   await ficha.getByRole('tab', { name: /Apoderado/ }).click();
-  await ficha.getByRole('button', { name: /E2E SocioApoderado/ }).click();
-  await expect(ficha.getByRole('heading', { name: /E2E SocioApoderado/ })).toBeVisible();
+  await ficha.getByRole('button', { name: /E2E SocioApoderado/i }).click();
+  await expect(ficha.getByRole('heading', { name: /E2E SocioApoderado/i })).toBeVisible();
   await ficha.getByRole('tab', { name: /Deportistas/ }).click();
-  await expect(ficha.getByRole('button', { name: /E2E HijoSocio/ })).toBeVisible();
+  await expect(ficha.getByRole('button', { name: /E2E HijoSocio/i })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
@@ -82,9 +82,9 @@ test('un deportista inactivo desaparece de Por cobrar y de Informes (y sigue en 
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E Suelto');
   // Por defecto se listan los activos; el inactivo está en su filtro, para reactivarlo.
-  await expect(page.getByRole('button', { name: /E2E Suelto/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /E2E Suelto/i })).toHaveCount(0);
   await page.getByRole('button', { name: 'Inactivos / baja' }).click();
-  await expect(page.getByRole('button', { name: /E2E Suelto/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /E2E Suelto/i })).toBeVisible();
   await expect(page.locator('.tc-perfil', { hasText: 'INACTIVO' }).first()).toBeVisible();
   void JUGADORES;
 });
@@ -95,10 +95,10 @@ test('vincular apoderados: sugerencia por teléfono de emergencia y vínculo con
   await page.getByRole('button', { name: /Vincular apoderados/ }).click();
   await page.getByLabel('Buscar deportista sin apoderado').fill('E2E Suelto');
   const fila = page.locator('.va-fila', { hasText: 'E2E Suelto' });
-  const sugerencia = fila.locator('.va-sugerencia').filter({ has: page.locator('strong', { hasText: /^E2E Apoderado Prueba$/ }) });
+  const sugerencia = fila.locator('.va-sugerencia').filter({ has: page.locator('strong', { hasText: /^E2E Apoderado Prueba$/i }) });
   await expect(sugerencia).toContainText('contacto de emergencia');
   await sugerencia.getByRole('button', { name: /Vincular/ }).click();
-  await expect(page.getByText(/quedó vinculado a E2E Apoderado Prueba/)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/quedó vinculado a E2E Apoderado Prueba/i)).toBeVisible({ timeout: 10000 });
   const { rows: [j] } = await pool.query('SELECT rut_apoderado FROM jugadores WHERE rut_jugador = $1', [SUELTO.rut]);
   expect(j.rut_apoderado).toBe(CUENTAS.apoderado.rut);
 });
@@ -108,7 +108,7 @@ test('cuentas: cambio rápido de perfil y edición en ventana', async ({ page })
   await page.getByRole('button', { name: /^Cuentas/ }).click();
   await page.getByPlaceholder('Nombre, correo, RUT o rol').fill('E2E Staff');
   await page.getByRole('button', { name: 'Configurar' }).first().click();
-  await page.getByLabel(/Perfil de E2E Staff/).selectOption('apoderado');
+  await page.getByLabel(/Perfil de E2E Staff/i).selectOption('apoderado');
   await page.getByRole('dialog').getByRole('button', { name: 'Cambiar perfil' }).click();
   await expect(page.getByText('Perfil actualizado a Apoderado.')).toBeVisible({ timeout: 10000 });
   const { rows: [c] } = await pool.query('SELECT rol, perfil_principal FROM cuentas WHERE rut = $1', [CUENTAS.staff.rut]);

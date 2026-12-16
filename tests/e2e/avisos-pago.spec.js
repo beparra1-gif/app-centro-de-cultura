@@ -28,7 +28,7 @@ test('cuando una familia sube un comprobante, Tesorería recibe un solo aviso', 
   }
   await expect.poll(async () => (await notificaciones(CUENTAS.super_admin.rut, 'comprobante')).length, { timeout: 5000 }).toBe(1);
   const [aviso] = await notificaciones(CUENTAS.super_admin.rut, 'comprobante');
-  expect(aviso.titulo).toBe('Comprobante de E2E Apoderado Prueba');
+  expect(aviso.titulo).toBe('Comprobante de E2E APODERADO PRUEBA');
 });
 
 test('recordatorio en la app desde Por cobrar, sin repetir el mismo día', async ({ page }) => {
@@ -40,7 +40,7 @@ test('recordatorio en la app desde Por cobrar, sin repetir el mismo día', async
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar recordatorios' }).click();
   await expect(page.getByText(/Recordatorio enviado a 1 familia/)).toBeVisible({ timeout: 10000 });
   const [aviso] = await notificaciones(CUENTAS.socio_apoderado.rut, 'recordatorio');
-  expect(aviso.cuerpo).toMatch(/^Tienes \$[\d.]+ pendiente \(cuota de socio: .*E2E HijoSocio Prueba: .*\)\. Sube tu comprobante desde el Muro\.$/);
+  expect(aviso.cuerpo).toMatch(/^Tienes \$[\d.]+ pendiente \(cuota de socio: .*E2E HijoSocio Prueba: .*\)\. Sube tu comprobante desde el Muro\.$/i);
   // Segundo envío el mismo día: se omite.
   await page.getByRole('button', { name: 'Recordar en la app' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Enviar recordatorios' }).click();

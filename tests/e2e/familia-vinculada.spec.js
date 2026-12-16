@@ -45,7 +45,7 @@ test('el admin vincula a los dos padres desde la ficha de la cuenta', async ({ p
   await page.getByRole('button', { name: /Ver ficha/ }).first().click();
   const ficha = page.getByRole('dialog');
   await ficha.getByRole('tab', { name: /Apoderado/ }).click();
-  await ficha.getByRole('button', { name: /E2E SocioApoderado/ }).click();
+  await ficha.getByRole('button', { name: /E2E SocioApoderado/i }).click();
   await ficha.getByRole('tab', { name: /Deportistas/ }).click();
   await expect(ficha.getByText('Sin otra cuenta vinculada.')).toBeVisible();
   await ficha.getByLabel(/Vincular con otra cuenta/).selectOption(PADRE.rut);
@@ -67,8 +67,8 @@ test('Tesorería muestra a la familia en una sola fila con las dos cuotas de soc
   await page.getByPlaceholder(/Buscar/).first().fill('E2E HijaPadre');
   const fila = page.locator('.tc-fila', { hasText: 'Familia vinculada' });
   await expect(fila).toHaveCount(1);
-  await expect(fila.getByText(/Cuota de socio · E2E SocioApoderado/)).toBeVisible();
-  await expect(fila.getByText(/Cuota de socio · E2E Socio\b/)).toBeVisible();
+  await expect(fila.getByText(/Cuota de socio · E2E SocioApoderado/i)).toBeVisible();
+  await expect(fila.getByText(/Cuota de socio · E2E Socio\b/i)).toBeVisible();
   await expect(fila.getByText('E2E HijoSocio Prueba')).toBeVisible();
   await expect(fila.getByText('E2E HijaPadre Prueba')).toBeVisible();
 });
@@ -82,11 +82,11 @@ test('la ficha de la cuenta muestra la cuota de socio de ambos padres', async ({
   await page.getByRole('button', { name: /Ver ficha/ }).first().click();
   const ficha = page.getByRole('dialog');
   await ficha.getByRole('tab', { name: /Apoderado/ }).click();
-  await ficha.getByRole('button', { name: /E2E SocioApoderado/ }).click();
+  await ficha.getByRole('button', { name: /E2E SocioApoderado/i }).click();
   await ficha.getByRole('tab', { name: /Pagos/ }).click();
-  await expect(ficha.getByText(/Cuota de socio · E2E SocioApoderado/)).toBeVisible();
-  await expect(ficha.getByText(/Cuota de socio · E2E Socio Prueba/)).toBeVisible();
-  await expect(ficha.getByText(/Mensualidad · E2E HijaPadre/)).toBeVisible();
+  await expect(ficha.getByText(/Cuota de socio · E2E SocioApoderado/i)).toBeVisible();
+  await expect(ficha.getByText(/Cuota de socio · E2E Socio Prueba/i)).toBeVisible();
+  await expect(ficha.getByText(/Mensualidad · E2E HijaPadre/i)).toBeVisible();
 });
 
 test('la madre paga en un solo comprobante su cuota, la del padre y la mensualidad de una hija', async ({ page }) => {
@@ -95,7 +95,7 @@ test('la madre paga en un solo comprobante su cuota, la del padre y la mensualid
   await abrirMiCuenta(page);
   const grillaDe = (titulo) => page.locator('.mb-20, .mb-15', { has: page.getByRole('heading', { name: titulo }) }).locator('.grid-12-meses, .lista-12-meses');
   await grillaDe(/1\. Cuotas de Socio/).locator('button.mes-box', { hasText: 'Ene' }).click();
-  await grillaDe(/Cuota de Socio · E2E Socio/).locator('button.mes-box', { hasText: 'Ene' }).click();
+  await grillaDe(/Cuota de Socio · E2E Socio/i).locator('button.mes-box', { hasText: 'Ene' }).click();
   await grillaDe(/Mensualidad Deportista: E2E/).first().locator('button.mes-box', { hasText: 'Ene' }).click();
   const cuentaSocios = page.getByRole('region', { name: 'Cuenta para cuota de socio' });
   await expect(cuentaSocios).toContainText('Transfiere');
@@ -119,8 +119,8 @@ for (const [quien, cuenta] of [['el padre', PADRE], ['la madre', MADRE]]) {
     expect(propios).toEqual([JUGADORES.hijoSocio.rut, HIJA2.rut].sort());
     // Y en Mi Cuenta aparecen las dos.
     await abrirMiCuenta(page);
-    await expect(page.getByText(/E2E HijoSocio/).first()).toBeVisible();
-    await expect(page.getByText(/E2E HijaPadre/).first()).toBeVisible();
+    await expect(page.getByText(/E2E HijoSocio/i).first()).toBeVisible();
+    await expect(page.getByText(/E2E HijaPadre/i).first()).toBeVisible();
   });
 }
 

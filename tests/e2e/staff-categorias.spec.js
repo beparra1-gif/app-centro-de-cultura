@@ -54,8 +54,8 @@ test('super admin asigna SUB-13 masculino a un staff desde Usuarios y Cuentas �
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByRole('button', { name: 'Staff', exact: true }).click();
-  await page.getByRole('button', { name: /E2E Staff/ }).click();
-  const ventana = page.getByRole('dialog', { name: /E2E Staff/ });
+  await page.getByRole('button', { name: /E2E Staff/i }).click();
+  const ventana = page.getByRole('dialog', { name: /E2E Staff/i });
   await ventana.getByLabel('SUB-13 Masculina', { exact: true }).check();
   await ventana.getByRole('button', { name: 'Guardar' }).click();
   await expect(ventana).toBeHidden({ timeout: 10000 });
@@ -126,7 +126,7 @@ test('el backend también bloquea al staff fuera de sus categorías', async ({ r
   const otro = JUGADORES.hijoSocio; // SUB-15, fuera de SUB-13
   const lista = await request.post(`${API}/asistencia/sesion`, { headers: auth, data: { fecha: '2026-11-20', registros: [{ rut_jugador: otro.rut, estado_asistencia: 'presente' }] } });
   expect(lista.status()).toBe(403);
-  expect((await lista.json()).error).toContain('E2E HijoSocio');
+  expect((await lista.json()).error).toContain('E2E HIJOSOCIO');
   const cita = await request.post(`${API}/citaciones`, { headers: auth, data: { competencia_nombre: 'E2E Liga Staff', rival_nombre: 'X', convocados: [{ rut_jugador: otro.rut, nombre: 'x' }] } });
   expect(cita.status()).toBe(403);
   const evaluacion = await request.post(`${API}/evaluaciones`, { headers: auth, data: { rut_jugador: otro.rut, tipo_evaluacion: 'Técnica', puntaje_tecnica: 50 } });
@@ -221,7 +221,7 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
   await expect(bandeja.getByText('Deportistas por aprobar (3)')).toBeVisible({ timeout: 15000 });
 
   const filaDe = (j) => bandeja.locator('div', { has: page.getByText(nombre(j)) }).filter({ has: page.getByRole('button', { name: /Aprobar/ }) }).last();
-  await expect(filaDe(NUEVO).getByText(/Apoderado con cuenta \(E2E Apoderado Prueba\): quedará vinculado/)).toBeVisible();
+  await expect(filaDe(NUEVO).getByText(/Apoderado con cuenta \(E2E Apoderado Prueba\): quedará vinculado/i)).toBeVisible();
   await expect(filaDe(CORREGIDO).getByText(/Apoderado sin cuenta: al aprobar se crea/)).toBeVisible();
 
   // Corregir datos antes de aprobar (el nombre venía mal escrito).
@@ -229,7 +229,7 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
   await bandeja.getByLabel('Nombres *').fill('E2E Corregido');
   await bandeja.getByRole('button', { name: /Guardar y aprobar/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Aprobar' }).click();
-  await expect(page.getByText(/E2E Corregido Propuesto incorporado a la nómina\. Se creó la cuenta del apoderado/)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText(/E2E Corregido Propuesto incorporado a la nómina\. Se creó la cuenta del apoderado/i)).toBeVisible({ timeout: 10000 });
   await expect(bandeja.getByText('Deportistas por aprobar (2)')).toBeVisible({ timeout: 10000 });
 
   // Entrega del código de activación al apoderado recién creado.
@@ -264,7 +264,7 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
   expect(noCreado).toHaveLength(0);
 
   const { rows: [corr] } = await pool.query('SELECT nombres, rut_apoderado, correo_apoderado FROM jugadores WHERE rut_jugador = $1', [CORREGIDO.rut]);
-  expect(corr).toEqual({ nombres: 'E2E Corregido', rut_apoderado: APODERADO_NUEVO.rut, correo_apoderado: APODERADO_NUEVO.correo });
+  expect(corr).toEqual({ nombres: 'E2E CORREGIDO', rut_apoderado: APODERADO_NUEVO.rut, correo_apoderado: APODERADO_NUEVO.correo });
   const { rows: [cuentaAp] } = await pool.query('SELECT nombres, apellido_paterno, apellido_materno, correo, telefono, rol, forzar_clave, password FROM cuentas WHERE rut = $1', [APODERADO_NUEVO.rut]);
   expect(cuentaAp).toEqual({
     nombres: 'E2E Madre', apellido_paterno: 'Nueva', apellido_materno: 'Prueba',

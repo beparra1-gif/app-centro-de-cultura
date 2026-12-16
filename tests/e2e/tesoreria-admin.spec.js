@@ -76,7 +76,7 @@ test('pago manual de un hijo: queda como mensualidad del hijo, no como cuota de 
   await lineaHijo.getByRole('button', { name: /Pago/ }).click();
 
   await expect(page.getByText('Deportista seleccionado:')).toBeVisible();
-  await expect(page.getByText(/Paga: E2E SocioApoderado Prueba/)).toBeVisible();
+  await expect(page.getByText(/Paga: E2E SocioApoderado Prueba/i)).toBeVisible();
   await page.getByRole('button', { name: 'Ene', exact: true }).click();
   await page.getByRole('button', { name: 'Registrar y Confirmar' }).click();
   // Confirmación explícita del pago manual (queda aprobado sin bandeja).
@@ -110,10 +110,10 @@ test('"Ver cuenta" abre la cuenta de la familia con ambos hijos', async ({ page 
   await irATesoreria(page);
   await page.getByLabel('Buscar en Tesorería').fill('e2e socioapoderado');
   await filaFamilia(page).getByRole('button', { name: /Ver cuenta/ }).click();
-  await expect(page.getByText(/Revisando cuenta de:/)).toContainText('E2E SocioApoderado Prueba');
+  await expect(page.getByText(/Revisando cuenta de:/)).toContainText('E2E SocioApoderado Prueba', { ignoreCase: true });
   await expect(page.getByText('Cuotas de Socio').first()).toBeVisible();
-  await expect(page.getByText(/E2E HijoSocio/).last()).toBeVisible();
-  await expect(page.getByText(/E2E HijoDos/).last()).toBeVisible();
+  await expect(page.getByText(/E2E HijoSocio/i).last()).toBeVisible();
+  await expect(page.getByText(/E2E HijoDos/i).last()).toBeVisible();
 });
 
 test('revisión: un pago del hijo guardado como cuota de socio se pasa a mensualidad', async ({ page }) => {
@@ -130,7 +130,7 @@ test('revisión: un pago del hijo guardado como cuota de socio se pasa a mensual
 
   const item = page.locator('.rc-item', { hasText: 'E2E HijoDos Prueba' });
   await expect(item).toContainText('Febrero 2026');
-  await expect(item).toContainText('Pagó: E2E SocioApoderado Prueba');
+  await expect(item).toContainText('Pagó: E2E SocioApoderado Prueba', { ignoreCase: true });
   await item.getByRole('button', { name: 'Es mensualidad del deportista' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Pasar a mensualidad' }).click();
   await expect(page.getByText('1 pago pasó a mensualidad del deportista.')).toBeVisible({ timeout: 15000 });
@@ -138,7 +138,7 @@ test('revisión: un pago del hijo guardado como cuota de socio se pasa a mensual
 
   const { rows: [corregido] } = await pool.query('SELECT concepto_pago, rut_jugador, estado_pago, notas_tesoreria FROM pagos_mensualidades WHERE id = $1', [malo.id]);
   expect(corregido).toMatchObject({ concepto_pago: 'Mensualidad', rut_jugador: HIJO2.rut, estado_pago: 'aprobado' });
-  expect(corregido.notas_tesoreria).toMatch(/Reclasificado de "Mensualidad Socio" a "Mensualidad".*E2E SuperAdmin/);
+  expect(corregido.notas_tesoreria).toMatch(/Reclasificado de "Mensualidad Socio" a "Mensualidad".*E2E SuperAdmin/i);
 });
 
 test('condonar: el mes queda al día con $0 y nota "Deuda condonada"', async ({ page }) => {

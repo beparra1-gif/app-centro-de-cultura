@@ -61,7 +61,7 @@ test('Modo Fácil: cumpleaños y aviso arriba; "Pagar" usa el mismo detalle y co
   await expect(page.locator('.barra-pago-fija')).toContainText(total, { timeout: 10000 });
   await page.getByRole('button', { name: 'Volver' }).click();
   await page.getByRole('button', { name: /Ver ficha/ }).click();
-  await expect(page.getByRole('heading', { name: /E2E HijoSocio/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /E2E HijoSocio/i })).toBeVisible();
 });
 
 test('Mi Cuenta: descarga el certificado de pagos en PDF', async ({ page }) => {

@@ -42,13 +42,13 @@ test('monto pagado se reparte entre los dos hijos y la cuota de socio', async ({
   await page.getByLabel('Buscar en Tesorería').fill('E2E HijoSocio');
   await page.locator('.tc-linea', { hasText: 'E2E HijoSocio' }).first().getByRole('button', { name: /Pago/ }).click();
 
-  await page.getByRole('checkbox', { name: /Mensualidad de E2E Hermano/ }).check();
-  await page.getByRole('checkbox', { name: /Cuota de socio de E2E SocioApoderado/ }).check();
+  await page.getByRole('checkbox', { name: /Mensualidad de E2E Hermano/i }).check();
+  await page.getByRole('checkbox', { name: /Cuota de socio de E2E SocioApoderado/i }).check();
   await page.getByRole('radio', { name: 'Registrar monto pagado' }).click();
   await page.getByRole('spinbutton', { name: 'Monto pagado', exact: true }).fill('60000');
   const reparto = page.locator('.pf-reparto');
-  await expect(reparto).toContainText('Enero 2026 · Mensualidad de E2E Hermano');
-  await expect(reparto).toContainText('Enero 2026 · Cuota de socio de E2E SocioApoderado');
+  await expect(reparto).toContainText('Enero 2026 · Mensualidad de E2E Hermano', { ignoreCase: true });
+  await expect(reparto).toContainText('Enero 2026 · Cuota de socio de E2E SocioApoderado', { ignoreCase: true });
   await expect(page.locator('.pf-reparto-total')).toContainText('$60.000');
 
   await page.getByRole('button', { name: 'Registrar y Confirmar' }).click();

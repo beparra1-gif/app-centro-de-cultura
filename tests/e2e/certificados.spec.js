@@ -132,7 +132,7 @@ test('el admin carga firmas, emite (PDF con QR) y rechaza', async ({ page, reque
     page.waitForEvent('download', { timeout: 20000 }),
     clicCentrado(panel.getByRole('button', { name: /Emitir y descargar/ })),
   ]);
-  expect(pdf.suggestedFilename()).toMatch(/^CCF-\d{4}-\d{5} - Certificado de alumno regular - E2E Pupilo/);
+  expect(pdf.suggestedFilename()).toMatch(/^CCF-\d{4}-\d{5} - Certificado de alumno regular - E2E Pupilo/i);
   await pdf.saveAs('test-results/certificados/alumno-regular.pdf'); // para revisarlo a ojo
   const ruta = await pdf.path();
   const bytes = fs.readFileSync(ruta);
@@ -231,7 +231,7 @@ test('el QR valida en la página pública y deja de valer al anular', async ({ p
   const resultado = page.getByTestId('resultado-verificacion');
   await expect(resultado.getByText('✓ Certificado válido y vigente')).toBeVisible({ timeout: 15000 });
   await expect(resultado.getByText(alumno.folio)).toBeVisible();
-  await expect(resultado.getByText(/E2E Pupilo Prueba · RUT \*\*\.\*\*\*\./)).toBeVisible();
+  await expect(resultado.getByText(/E2E Pupilo Prueba · RUT \*\*\.\*\*\*\./i)).toBeVisible();
   // El RUT completo nunca se publica.
   await expect(page.getByText(JUGADORES.pupilo.rut)).toHaveCount(0);
 

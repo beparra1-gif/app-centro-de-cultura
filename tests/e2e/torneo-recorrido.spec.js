@@ -99,7 +99,7 @@ test('el admin agrega un club nuevo desde la ventana de clubes, en su categoría
   await expect(page.locator('.te-cupos')).toContainText('U-15 2 de 2 equipos');
   await page.getByRole('button', { name: 'Agregar equipos' }).click();
   const ventana = page.getByRole('dialog');
-  await expect(ventana.getByRole('listitem', { name: /E2E Leonas/ }).or(ventana.getByText('Centro de Cultura Física'))).toBeVisible();
+  await expect(ventana.getByRole('listitem', { name: /E2E Leonas/i }).or(ventana.getByText('Centro de Cultura Física'))).toBeVisible();
   await ventana.getByRole('button', { name: /Nuevo club con su logo/ }).click();
   await ventana.getByLabel('Nombre del club').fill(CLUB_NUEVO);
   await ventana.getByRole('button', { name: 'Guardar club' }).click();
@@ -145,7 +145,7 @@ test('el admin agrega un club nuevo desde la ventana de clubes, en su categoría
 const entrarAlTorneo = async (page, rutPersona) => {
   await page.goto('/');
   await page.getByRole('button', { name: NOMBRE }).click();
-  await page.getByRole('radio', { name: /E2E Leonas/ }).click();
+  await page.getByRole('radio', { name: /E2E Leonas/i }).click();
   await page.getByLabel('Tu RUT').fill(rutPersona);
   const [resp] = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/acceso') && r.request().method() === 'POST'),

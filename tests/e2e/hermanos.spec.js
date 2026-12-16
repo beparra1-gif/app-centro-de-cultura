@@ -54,12 +54,12 @@ test('marcar y quitar hermanos sin apoderado', async ({ page }) => {
 
   await ficha.getByLabel(/Agregar hermano/).selectOption(B.rut);
   await ficha.getByRole('button', { name: /Agregar/ }).click();
-  await expect(ficha.getByRole('button', { name: /^E2E HermanoB Prueba/ })).toBeVisible({ timeout: 15000 });
+  await expect(ficha.getByRole('button', { name: /^E2E HermanoB Prueba/i })).toBeVisible({ timeout: 15000 });
   const [ga, gb] = await grupos();
   expect(ga.grupo_familiar).toBeTruthy();
   expect(ga.grupo_familiar).toBe(gb.grupo_familiar);
 
-  await ficha.getByRole('button', { name: /Quitar a E2E HermanoB/ }).click();
+  await ficha.getByRole('button', { name: /Quitar a E2E HermanoB/i }).click();
   await page.getByRole('dialog', { name: /Quitar hermano/ }).getByRole('button', { name: 'Quitar' }).click()
     .catch(async () => { await page.getByRole('button', { name: 'Quitar', exact: true }).last().click(); });
   await expect(ficha.getByText('Sin hermanos vinculados.')).toBeVisible({ timeout: 15000 });

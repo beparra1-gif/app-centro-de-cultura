@@ -113,7 +113,7 @@ test('el admin crea la convocatoria por pasos y la publica', async ({ page }) =>
   expect(grupo).toContain(`🏆 Competencia: ${COMPETENCIA}`);
   expect(grupo).toContain('📍 Lugar: Gimnasio E2E');
   expect(grupo).toContain('👥 JUGADORES CITADOS');
-  expect(grupo).toContain('• E2E Prueba');
+  expect(grupo).toContain('• E2E PRUEBA');
   expect(grupo).toMatch(/Acá enlace para confirmar citación\n\S+\/\?partido=[a-f0-9]{32}$/);
   expect(grupo).not.toContain('maps');
   // El recordatorio individual va al teléfono del apoderado con el mismo enlace.

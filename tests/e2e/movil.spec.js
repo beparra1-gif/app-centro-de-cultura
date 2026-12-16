@@ -151,7 +151,7 @@ test('super admin en teléfono', async ({ page }) => {
     await capturar(page, 'sa', 'usr-deportistas', errores);
     await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HijoSocio');
     await capturar(page, 'sa', 'usr-busqueda', errores);
-    await page.getByRole('button', { name: /E2E HijoSocio/ }).first().tap();
+    await page.getByRole('button', { name: /E2E HijoSocio/i }).first().tap();
     await capturar(page, 'sa', 'usr-ficha-datos', errores);
     for (const t of ['Pagos', 'Apoderado']) {
       await page.getByRole('dialog').getByRole('tab', { name: new RegExp(t) }).tap();
@@ -169,7 +169,7 @@ test('super admin en teléfono', async ({ page }) => {
       if (tab === 'Cuentas') {
         await page.getByPlaceholder(/Nombre, RUT/).first().fill('E2E SocioApoderado');
         await capturar(page, 'sa', 'usr-cuentas-busqueda', errores);
-        await page.getByRole('button', { name: /E2E SocioApoderado/ }).first().tap();
+        await page.getByRole('button', { name: /E2E SocioApoderado/i }).first().tap();
         await capturar(page, 'sa', 'usr-ficha-cuenta', errores);
         await page.getByRole('dialog').getByRole('button', { name: /Editar ficha/ }).tap();
         await capturar(page, 'sa', 'usr-editar-cuenta', errores);

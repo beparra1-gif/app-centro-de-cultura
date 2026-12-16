@@ -19,12 +19,12 @@ test('super admin asigna categorías por rama a un entrenador desde la ventana',
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByRole('button', { name: 'Staff', exact: true }).click();
-  const fila = page.getByRole('button', { name: /E2E Staff/ });
+  const fila = page.getByRole('button', { name: /E2E Staff/i });
   await expect(fila).toContainText('Todas las ramas y categorías');
   await foto(page, '1-staff-por-entrenador');
 
   await fila.click();
-  const ventana = page.getByRole('dialog', { name: /E2E Staff/ });
+  const ventana = page.getByRole('dialog', { name: /E2E Staff/i });
   await ventana.getByLabel('SUB-13 Masculina', { exact: true }).check();
   await ventana.getByLabel('SUB-17 Femenina', { exact: true }).check();
   await expect(ventana.getByText('Quedará a cargo de:')).toBeVisible();
@@ -39,8 +39,8 @@ test('super admin asigna categorías por rama a un entrenador desde la ventana',
   expect(c).toEqual({ categorias_asignadas: ['MASCULINA|SUB-13', 'FEMENINA|SUB-17'], ramas_asignadas: [] });
 
   await page.getByRole('tab', { name: 'Por categoría' }).click();
-  await expect(page.locator('.sc-categoria', { hasText: 'SUB-13 · Masculina' }).locator('.sc-chips')).toContainText('E2E Staff');
-  await expect(page.locator('.sc-categoria', { hasText: 'SUB-13 · Femenina' }).locator('.sc-chips')).not.toContainText('E2E Staff');
+  await expect(page.locator('.sc-categoria', { hasText: 'SUB-13 · Masculina' }).locator('.sc-chips')).toContainText('E2E Staff', { ignoreCase: true });
+  await expect(page.locator('.sc-categoria', { hasText: 'SUB-13 · Femenina' }).locator('.sc-chips')).not.toContainText('E2E Staff', { ignoreCase: true });
   await foto(page, '4-por-categoria');
   await pool.query("UPDATE cuentas SET categorias_asignadas = '[]', ramas_asignadas = '[]' WHERE rut = $1", [CUENTAS.staff.rut]);
 });
@@ -57,8 +57,8 @@ test('Muro: ficha del staff técnico con nivel y categorías agrupadas por rama'
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByRole('button', { name: 'Staff', exact: true }).click();
-  await page.getByRole('button', { name: /E2E Staff/ }).click();
-  const ventana = page.getByRole('dialog', { name: /E2E Staff/ });
+  await page.getByRole('button', { name: /E2E Staff/i }).click();
+  const ventana = page.getByRole('dialog', { name: /E2E Staff/i });
   await ventana.getByLabel('Nivel de entrenador oficial').fill('Entrenador Nivel 2 FEB');
   await ventana.getByLabel('SUB-13 Masculina', { exact: true }).check();
   await ventana.getByLabel('SUB-17 Femenina', { exact: true }).check();
