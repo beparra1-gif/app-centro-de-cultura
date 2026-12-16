@@ -21,6 +21,7 @@ test.beforeAll(async () => {
   for (const d of cuerpo.split('').reverse()) { suma += Number(d) * mul; mul = mul === 7 ? 2 : mul + 1; }
   const r = 11 - (suma % 11);
   HIJA2.rut = `${cuerpo}-${r === 11 ? '0' : r === 10 ? 'K' : r}`;
+  await pool.query('DELETE FROM pagos_mensualidades WHERE rut_jugador = $1', [HIJA2.rut]);
   await pool.query('DELETE FROM jugadores WHERE rut_jugador = $1', [HIJA2.rut]);
   await pool.query(
     `INSERT INTO jugadores (rut_jugador, nombres, apellido_paterno, rama, categoria, fecha_nacimiento, estado, rut_apoderado, fecha_ingreso)
@@ -30,6 +31,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => {
   await pool.query(`UPDATE cuentas SET grupo_familiar = NULL WHERE rut = ANY($1)`, [[MADRE.rut, PADRE.rut]]);
+  await pool.query('DELETE FROM pagos_mensualidades WHERE rut_jugador = $1', [HIJA2.rut]);
   await pool.query('DELETE FROM jugadores WHERE rut_jugador = $1', [HIJA2.rut]);
   await limpiarDatosPrueba(pool);
   await pool.end();
@@ -50,7 +52,7 @@ test('el admin vincula a los dos padres desde la ficha de la cuenta', async ({ p
   await expect(ficha.getByText('Sin otra cuenta vinculada.')).toBeVisible();
   await ficha.getByLabel(/Vincular con otra cuenta/).selectOption(PADRE.rut);
   await ficha.getByRole('button', { name: /^Vincular$/ }).click();
-  await expect(ficha.getByRole('button', { name: new RegExp(`E2E Socio .*${PADRE.rut}`) })).toBeVisible({ timeout: 15000 });
+  await expect(ficha.getByRole('button', { name: new RegExp(`E2E Socio .*${PADRE.rut}`, "i") })).toBeVisible({ timeout: 15000 });
 
   const grupo = await grupoDe('cuentas', 'rut', MADRE.rut);
   expect(grupo).toBeTruthy();

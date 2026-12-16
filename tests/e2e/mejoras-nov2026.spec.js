@@ -74,8 +74,8 @@ test('agrupar hermanos a mano: nada se agrupa solo, el admin marca y agrupa', as
   await expect(page.getByText(/Posibles hermanos/)).toHaveCount(0);
   await page.getByRole('button', { name: /Agrupar hermanos sin apoderado/ }).click();
   await page.getByLabel('Buscar para agrupar hermanos').fill('mellizo');
-  await page.getByRole('checkbox', { name: /MellizoA/ }).check();
-  await page.getByRole('checkbox', { name: /MellizoB/ }).check();
+  await page.getByRole('checkbox', { name: /MellizoA/i }).check();
+  await page.getByRole('checkbox', { name: /MellizoB/i }).check();
   await page.getByRole('button', { name: 'Agrupar como hermanos' }).click();
   await expect(page.locator('.ph-grupos', { hasText: 'Hermanos Gemelo' })).toBeVisible({ timeout: 15000 });
   const { rows } = await pool.query('SELECT DISTINCT grupo_familiar FROM jugadores WHERE rut_jugador = ANY($1)', [MELLIZOS.map((m) => m.rut)]);
@@ -90,7 +90,7 @@ test('Por cobrar: los hermanos sin apoderado salen en una sola fila', async ({ p
   await page.getByRole('button', { name: 'Todas', exact: true }).click();
   const filas = page.locator('article.tc-fila');
   await expect(filas).toHaveCount(1);
-  await expect(filas.first()).toContainText('Hermanos Gemelo');
+  await expect(filas.first()).toContainText('Hermanos GEMELO');
   await expect(filas.first()).toContainText('2 hermanos');
 });
 

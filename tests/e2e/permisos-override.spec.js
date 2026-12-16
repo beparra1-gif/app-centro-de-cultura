@@ -28,7 +28,7 @@ const alternarModulo = async (page, nombreCuenta, modulo) => {
     await page.getByRole('button', { name: /Permisos por usuario/ }).click();
   }
   await page.getByPlaceholder('Buscar...').fill(nombreCuenta);
-  const tarjeta = page.locator('div', { has: page.getByText(nombreCuenta, { exact: true }) })
+  const tarjeta = page.locator('div', { has: page.getByText(nombreCuenta.toUpperCase(), { exact: true }) })
     .filter({ has: page.getByRole('button', { name: modulo, exact: true }) }).last();
   await tarjeta.getByRole('button', { name: modulo, exact: true }).click();
   await tarjeta.getByRole('button', { name: /Guardar cambios/ }).click();

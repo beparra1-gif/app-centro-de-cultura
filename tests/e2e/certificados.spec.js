@@ -144,7 +144,7 @@ test('el admin carga firmas, emite (PDF con QR) y rechaza', async ({ page, reque
   expect(alumno.estado).toBe('emitido');
   expect(alumno.folio).toMatch(/^CCF-\d{4}-\d{5}$/);
   expect(alumno.codigo_verificacion).toMatch(/^[A-Z2-9]{12}$/);
-  expect(alumno.datos).toMatchObject({ nombre: 'E2E Pupilo Prueba', rut: JUGADORES.pupilo.rut, categoria: 'SUB-13', rama: 'MASCULINA', fecha_nacimiento: '2013-03-15' });
+  expect(alumno.datos).toMatchObject({ nombre: 'E2E PUPILO PRUEBA', rut: JUGADORES.pupilo.rut, categoria: 'SUB-13', rama: 'MASCULINA', fecha_nacimiento: '2013-03-15' });
   // Vigencia de 90 días según la plantilla.
   const dias = Math.round((new Date(alumno.vigencia_hasta) - new Date(alumno.datos.fecha_emision)) / 86400000);
   expect(dias).toBe(90);

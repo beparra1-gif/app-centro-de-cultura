@@ -74,7 +74,7 @@ test('super admin asigna SUB-13 masculino a un staff desde Usuarios y Cuentas �
 test('staff pasa lista solo con su categoría y la asistencia se guarda', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.staff.rut);
   await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
-  const pupilo = corto(JUGADORES.pupilo);
+  const pupilo = corto(JUGADORES.pupilo).toUpperCase();
   await expect(page.getByText(pupilo, { exact: true })).toBeVisible({ timeout: 15000 });
   // Solo uno: el pupilo (SUB-13), no el hijo del socio (SUB-15), que se vería con el mismo nombre corto.
   await expect(page.getByText(pupilo, { exact: true })).toHaveCount(1);
@@ -108,7 +108,7 @@ test('staff cita a un partido solo a deportistas de su categoría', async ({ pag
   const f = new Date(); f.setDate(f.getDate() + 3);
   await page.locator('input[type=date]').first().fill(f.toISOString().slice(0, 10));
   await page.getByRole('button', { name: /Siguiente: Citados/ }).click();
-  const pupilo = corto(JUGADORES.pupilo);
+  const pupilo = corto(JUGADORES.pupilo).toUpperCase();
   const grupo = page.getByRole('group', { name: `Citar a ${pupilo}` });
   await expect(grupo).toBeVisible({ timeout: 15000 });
   // Un solo citable con ese nombre corto: el hijo del socio (SUB-15) no aparece.
@@ -252,8 +252,8 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
     [NUEVO.rut]
   );
   expect(jug).toMatchObject({
-    nombres: NUEVO.nombres, apellido_paterno: NUEVO.apellido, categoria: 'SUB-13', rama: 'MASCULINA', fn: '2014-05-10',
-    rut_apoderado: CUENTAS.apoderado.rut, correo_apoderado: 'e2e.apoderado@test.local', nombre_emergencia: 'E2E Apoderado Prueba', num_emergencia: '912345678',
+    nombres: NUEVO.nombres.toUpperCase(), apellido_paterno: NUEVO.apellido.toUpperCase(), categoria: 'SUB-13', rama: 'MASCULINA', fn: '2014-05-10',
+    rut_apoderado: CUENTAS.apoderado.rut, correo_apoderado: 'e2e.apoderado@test.local', nombre_emergencia: 'E2E APODERADO PRUEBA', num_emergencia: '912345678',
   });
   expect(jug.fecha_ingreso).not.toBeNull();
   const { rows: [ing] } = await pool.query("SELECT fecha_ingreso::text AS f FROM jugadores WHERE rut_jugador = $1", [NUEVO.rut]);
@@ -267,7 +267,7 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
   expect(corr).toEqual({ nombres: 'E2E CORREGIDO', rut_apoderado: APODERADO_NUEVO.rut, correo_apoderado: APODERADO_NUEVO.correo });
   const { rows: [cuentaAp] } = await pool.query('SELECT nombres, apellido_paterno, apellido_materno, correo, telefono, rol, forzar_clave, password FROM cuentas WHERE rut = $1', [APODERADO_NUEVO.rut]);
   expect(cuentaAp).toEqual({
-    nombres: 'E2E Madre', apellido_paterno: 'Nueva', apellido_materno: 'Prueba',
+    nombres: 'E2E MADRE', apellido_paterno: 'NUEVA', apellido_materno: 'PRUEBA',
     correo: APODERADO_NUEVO.correo, telefono: '912345678', rol: 'apoderado', forzar_clave: true, password: null,
   });
 
@@ -280,7 +280,7 @@ test('admin aprueba uno (entra a la nómina) y rechaza otro con motivo', async (
 test('staff ve el resultado y el aprobado ya aparece en su lista', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.staff.rut);
   await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
-  await expect(page.getByText(corto(NUEVO), { exact: true }).first()).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText(corto(NUEVO).toUpperCase(), { exact: true }).first()).toBeVisible({ timeout: 15000 });
   await page.getByRole('button', { name: 'Nuevo deportista' }).click();
   const form = page.getByTestId('solicitud-jugador-staff');
   await expect(form.getByText('Aprobada', { exact: true })).toHaveCount(2);
