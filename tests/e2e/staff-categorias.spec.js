@@ -94,7 +94,7 @@ test('staff pasa lista solo con su categoría y la asistencia se guarda', async 
 
 test('staff cita a un partido solo a deportistas de su categoría', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.staff.rut);
-  await page.locator('.nav-item', { hasText: 'Gestión' }).click();
+  await page.locator('.nav-item', { hasText: 'Citaciones' }).click();
   await page.getByRole('button', { name: /Citaciones/ }).first().click();
   // Creador por pasos: categoría → partido → fecha y lugar → citados → publicar.
   // El staff solo tiene SUB-13 para elegir (su categoría asignada).
@@ -176,8 +176,8 @@ const proponer = async (page, j, apoderado = { rut: CUENTAS.apoderado.rut, nombr
 
 test('staff propone deportistas; quedan pendientes y fuera de la nómina', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.staff.rut);
-  await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
-  await page.getByRole('button', { name: 'Nuevo deportista' }).click();
+  await page.locator('.nav-item', { hasText: 'Deportistas' }).click();
+  await page.getByRole('tab', { name: 'Nuevo deportista' }).click();
   const form = page.getByTestId('solicitud-jugador-staff');
 
   // RUT inválido: no se envía.
@@ -281,7 +281,8 @@ test('staff ve el resultado y el aprobado ya aparece en su lista', async ({ page
   await iniciarSesion(page, CUENTAS.staff.rut);
   await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
   await expect(page.getByText(corto(NUEVO).toUpperCase(), { exact: true }).first()).toBeVisible({ timeout: 15000 });
-  await page.getByRole('button', { name: 'Nuevo deportista' }).click();
+  await page.locator('.nav-item', { hasText: 'Deportistas' }).click();
+  await page.getByRole('tab', { name: 'Nuevo deportista' }).click();
   const form = page.getByTestId('solicitud-jugador-staff');
   await expect(form.getByText('Aprobada', { exact: true })).toHaveCount(2);
   await expect(form.getByText('Rechazada', { exact: true })).toBeVisible();
@@ -290,8 +291,8 @@ test('staff ve el resultado y el aprobado ya aparece en su lista', async ({ page
 
 test('staff solicita la baja de un deportista de su categoría con motivo', async ({ page, request }) => {
   await iniciarSesion(page, CUENTAS.staff.rut);
-  await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
-  await page.getByRole('button', { name: 'Solicitar baja' }).first().click();
+  await page.locator('.nav-item', { hasText: 'Deportistas' }).click();
+  await page.getByRole('tab', { name: 'Solicitar baja' }).click();
   const form = page.getByTestId('solicitud-baja-staff');
   await form.getByLabel('Deportista *').selectOption(NUEVO.rut);
   await form.getByLabel('Motivo de la baja *').fill('Se cambió de club');
@@ -321,4 +322,19 @@ test('admin suspende con un clic: queda inactivo con motivo e historial', async 
   expect(j.fecha_inicio_baja).not.toBeNull();
   const { rows: h } = await pool.query("SELECT 1 FROM historial_estado_personas WHERE identificador = $1 AND estado_nuevo = 'INACTIVO'", [NUEVO.rut]);
   expect(h).toHaveLength(1);
+});
+
+test('staff: Deportistas agrupa fichas/altas/bajas/ausencias/pagos y Asistencia queda solo con la lista', async ({ page }) => {
+  await iniciarSesion(page, CUENTAS.staff.rut);
+  await page.locator('.nav-item', { hasText: 'Deportistas' }).click();
+  const pestanas = page.getByRole('tablist', { name: 'Gestión de deportistas' }).getByRole('tab');
+  await expect(pestanas).toHaveText(['Fichas', 'Nuevo deportista', 'Solicitar baja', 'Ausencias', 'Pagos']);
+  await page.getByRole('tab', { name: 'Ausencias' }).click();
+  await expect(page.getByLabel('Avisar ausencia de')).toBeVisible();
+  await page.getByRole('tab', { name: 'Pagos' }).click();
+  await expect(page.getByText(/\$\s?\d/)).toHaveCount(0);
+  await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
+  await expect(page.getByRole('button', { name: 'Nuevo deportista' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pasar Lista' })).toBeVisible();
+  await expect(page.locator('.nav-item', { hasText: 'Citaciones' })).toBeVisible();
 });

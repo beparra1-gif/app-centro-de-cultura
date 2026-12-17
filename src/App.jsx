@@ -24,6 +24,7 @@ import ApiStatusBanner from './components/ApiStatusBanner';
 import ToastContainer from './components/ToastContainer';
 import ConfirmDialog from './components/ConfirmDialog';
 import CitacionesPendientesModal from './components/CitacionesPendientesModal';
+import GestionDeportistasStaff from './components/GestionDeportistasStaff';
 import { showToast } from './utils/toast';
 import { confirmAction } from './utils/confirmDialog';
 import { esNuestroClub } from './utils/logoResolver';
@@ -3338,7 +3339,7 @@ function App() {
         return { label: (rolUsuario === 'admin' || rolUsuario === 'super_admin') ? 'Tesorería' : 'Mi Cuenta', Icon: CreditCard };
       case 'jugador':
         // "Jugador" no decía qué había adentro: son las fichas deportivas.
-        return { label: esPerfilFamiliarNav ? 'Deportistas' : (rolUsuario === 'jugador' ? 'Mi ficha' : 'Fichas'), Icon: User };
+        return { label: (esPerfilFamiliarNav || rolUsuario === 'staff') ? 'Deportistas' : (rolUsuario === 'jugador' ? 'Mi ficha' : 'Fichas'), Icon: User };
       case 'asistencia_staff':
         return { label: 'Asistencia', Icon: Users };
       case 'scoreboard_live':
@@ -3824,6 +3825,25 @@ function App() {
               <PaseTorneoPanel usuarioAutenticado={usuarioAutenticado} />
             )}
             {puedeVerPantalla('jugador') && pantallaActiva === 'jugador' && !usuarioAutenticado?.id_torneo && (
+              rolUsuario === 'staff' ? (
+              <GestionDeportistasStaff
+                usuarioAutenticado={usuarioAutenticado}
+                pupilos={pupilosDisponibles}
+                jugadoresActivos={jugadoresActivos}
+                onSeleccionarPupilo={setPupiloActivo}
+                fichas={(
+                  <TarjetaJugadorPanel
+                    usuarioAutenticado={usuarioAutenticado}
+                    pupiloActivo={pupiloActivo}
+                    setPupiloActivo={setPupiloActivo}
+                    pupilosDisponibles={pupilosDisponibles}
+                    rolUsuario={rolUsuario}
+                    onEvaluarJugador={irAEvaluarJugador}
+                    onJugadorActualizado={actualizarJugadorEnMemoria}
+                  />
+                )}
+              />
+            ) : (
               <TarjetaJugadorPanel
                 usuarioAutenticado={usuarioAutenticado}
                 pupiloActivo={pupiloActivo}
@@ -3833,6 +3853,7 @@ function App() {
                 onEvaluarJugador={irAEvaluarJugador}
                 onJugadorActualizado={actualizarJugadorEnMemoria}
               />
+            )
             )}
             {puedeVerPantalla('asistencia_staff') && pantallaActiva === 'asistencia_staff' && (
               <StaffAsistenciaPanel
@@ -4004,7 +4025,7 @@ function App() {
               >
                 <UserPlus size={26} color="var(--gris-secundario)" strokeWidth={1.5} />
                 <span className="mt-5">
-                  {puedeVerPantalla('citaciones') && puedeVerPantalla('resultados') ? 'Gestión' : puedeVerPantalla('citaciones') ? 'Citaciones' : 'Resultados'}
+                  {puedeVerPantalla('citaciones') ? 'Citaciones' : 'Resultados'}
                 </span>
               </button>
             )}
