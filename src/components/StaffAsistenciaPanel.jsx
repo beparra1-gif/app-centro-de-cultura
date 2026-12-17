@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSwipeable } from 'react-swipeable';
 import {
   Save, Check, X, LayoutGrid, List, Search, QrCode, CalendarOff,
-  Trash2, Pencil, ChevronDown, ChevronUp, Calendar, Loader2,
+  Trash2, Pencil, ChevronDown, ChevronUp, Calendar, Loader2, Download,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
@@ -14,6 +14,8 @@ import FiltroCategorias from './FiltroCategorias';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 import { unicosSinMayusculas } from '../utils/texto';
 import { nombreCorto } from '../utils/texto';
+import FichaMedicaRapida from './FichaMedicaRapida';
+import { descargarExcel } from '../utils/exportarDeportistas';
 
 const ESTADO_COLOR = {
   presente: { bg: 'var(--verde-victoria)', bgSoft: 'rgba(52,199,89,0.10)' },
@@ -80,6 +82,7 @@ function FilaJugadorSwipe({ jugador, onPresente, onAusente }) {
           <div>
             <strong style={{ fontSize: '14px', color: 'var(--texto-principal)' }}>{jugador.nombre}</strong>
             <div style={{ fontSize: '11px', color: 'var(--texto-secundario)', fontWeight: '700' }}>{jugador.rama || 'Sin rama'} · {jugador.categoria || 'Sin categoría'}</div>
+            <div style={{ marginTop: '6px' }}><FichaMedicaRapida jugador={jugador.ficha} /></div>
           </div>
           <span style={{ fontSize: '10px', fontWeight: '900', padding: '4px 9px', borderRadius: 'var(--radius-pill)', background: bloqueada ? 'rgba(139,92,246,0.14)' : colores.bgSoft, color: bloqueada ? COLOR_AUSENCIA_PROLONGADA : colores.bg, textTransform: 'uppercase' }}>
             {bloqueada ? 'Ausencia prolongada' : etiquetaEstado(estado)}
@@ -113,6 +116,7 @@ function TarjetaJugadorGrid({ jugador, onPresente, onAusente }) {
       <div style={{ textAlign: 'center' }}>
         <strong style={{ fontSize: '12px', display: 'block', color: 'var(--texto-principal)' }}>{jugador.nombre}</strong>
         <span style={{ fontSize: '10px', color: 'var(--texto-secundario)', fontWeight: '700' }}>{jugador.categoria || 'Sin categoría'}</span>
+        <div style={{ marginTop: '4px', display: 'flex', justifyContent: 'center' }}><FichaMedicaRapida jugador={jugador.ficha} /></div>
       </div>
       <span style={{ fontSize: '9px', fontWeight: '900', padding: '3px 8px', borderRadius: 'var(--radius-pill)', background: bloqueada ? 'rgba(139,92,246,0.14)' : colores.bgSoft, color: bloqueada ? COLOR_AUSENCIA_PROLONGADA : colores.bg, textTransform: 'uppercase', textAlign: 'center' }}>
         {bloqueada ? 'Ausente (prolongada)' : etiquetaEstado(estado)}
@@ -146,6 +150,7 @@ function StaffAsistenciaPanel({
   const [categoriasSeleccionadas, setCategoriasSeleccionadas] = useState([]);
   const [modoVista, setModoVista] = useState('lista');
   const [guardandoSesion, setGuardandoSesion] = useState(false);
+  const [trabajoSesion, setTrabajoSesion] = useState('');
   const [mostrarEscanerQR, setMostrarEscanerQR] = useState(false);
 
   const [sesiones, setSesiones] = useState([]);
@@ -179,6 +184,22 @@ function StaffAsistenciaPanel({
   const [filtroResumenHasta, setFiltroResumenHasta] = useState('');
   const [resumenSesiones, setResumenSesiones] = useState([]);
   const [cargandoResumen, setCargandoResumen] = useState(false);
+  const [resumenDeportistas, setResumenDeportistas] = useState([]);
+  const [buscarEnResumen, setBuscarEnResumen] = useState('');
+  // Atajos de fechas del Resumen (desde/hasta en AAAA-MM-DD local).
+  const aplicarPeriodo = (periodo) => {
+    const hoy = new Date();
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const rangos = {
+      semana: [new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - ((hoy.getDay() + 6) % 7)), hoy],
+      mes: [new Date(hoy.getFullYear(), hoy.getMonth(), 1), hoy],
+      mesPasado: [new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1), new Date(hoy.getFullYear(), hoy.getMonth(), 0)],
+      anio: [new Date(hoy.getFullYear(), 0, 1), hoy],
+    };
+    const [desde, hasta] = rangos[periodo];
+    setFiltroResumenDesde(iso(desde));
+    setFiltroResumenHasta(iso(hasta));
+  };
 
   const nombreEntrenador = `${usuarioAutenticado?.nombres || ''} ${usuarioAutenticado?.apellido_paterno || ''}`.trim() || usuarioAutenticado?.correo || 'Staff';
 
@@ -195,6 +216,7 @@ function StaffAsistenciaPanel({
       nombre: nombreCorto(j),
       rama: j.rama || '',
       categoria: j.categoria || '',
+      ficha: j,
     }))
   ), [todosJugadores]);
 
@@ -328,6 +350,7 @@ function StaffAsistenciaPanel({
         hora_inicio: horaInicio,
         hora_fin: horaFin,
         entrenador_cargo: nombreEntrenador,
+        trabajo_sesion: trabajoSesion,
         registros: rosterFiltrado.map((j) => ({
           rut_jugador: j.rut_jugador || j.rut || null,
           nombre_jugador: j.nombre,
@@ -340,6 +363,7 @@ function StaffAsistenciaPanel({
       });
       showToast({ message: `Asistencia guardada: ${presentes} presentes, ${ausentes} ausentes, ${justificados} justificados.`, type: 'success' });
       setEstadosAsistencia({});
+      setTrabajoSesion('');
       setFechaLista(hoyLocalISO());
       setHoraInicio('18:00');
       setHoraFin('19:30');
@@ -367,14 +391,19 @@ function StaffAsistenciaPanel({
   const cargarResumen = async () => {
     setCargandoResumen(true);
     try {
-      const datos = await api.asistenciaAPI.getSesiones({
+      const filtros = {
         rama: filtroResumenRama !== 'todas' ? filtroResumenRama : undefined,
         categoria: filtroResumenCategoria.length ? filtroResumenCategoria.join(',') : undefined,
         entrenador: filtroResumenProfesor || undefined,
         desde: filtroResumenDesde || undefined,
         hasta: filtroResumenHasta || undefined,
-      });
+      };
+      const [datos, porDeportista] = await Promise.all([
+        api.asistenciaAPI.getSesiones(filtros),
+        api.asistenciaAPI.resumenDeportistas(filtros),
+      ]);
       setResumenSesiones(Array.isArray(datos) ? datos : []);
+      setResumenDeportistas(Array.isArray(porDeportista) ? porDeportista : []);
     } catch (error) {
       showToast({ message: error.message || 'No se pudo cargar el resumen.', type: 'error' });
     } finally {
@@ -455,6 +484,21 @@ function StaffAsistenciaPanel({
       justificados: acc.justificados + Number(s.justificados || 0),
     }), { sesiones: 0, total: 0, presentes: 0, ausentes: 0, justificados: 0 });
   }, [resumenSesiones]);
+  const resumenDeportistasVisibles = useMemo(() => {
+    const termino = buscarEnResumen.trim().toLowerCase();
+    return resumenDeportistas
+      .filter((d) => !termino || String(d.nombre || '').toLowerCase().includes(termino))
+      .map((d) => ({ ...d, porcentaje: d.total > 0 ? Math.round((d.presentes / d.total) * 100) : 0 }));
+  }, [resumenDeportistas, buscarEnResumen]);
+  const descargarResumenExcel = () => descargarExcel(
+    `asistencia_${filtroResumenDesde || 'inicio'}_${filtroResumenHasta || hoyLocalISO()}.xlsx`,
+    {
+      columnas: [['nombre', 'Deportista', 32], ['categoria', 'Categoría', 12], ['rama', 'Rama', 12], ['presentes', 'Presente', 10],
+        ['ausentes', 'Ausente', 10], ['justificados', 'Justificado', 11], ['total', 'Registros', 10], ['porcentaje', '% asistencia', 12]],
+      filas: resumenDeportistasVisibles,
+    },
+    'Asistencia',
+  );
   const porcentajeResumen = totalesResumen.total > 0 ? Math.round((totalesResumen.presentes / totalesResumen.total) * 100) : 0;
 
   return (
@@ -575,6 +619,11 @@ function StaffAsistenciaPanel({
             )}
           </div>
 
+          <div className="form-group mt-20">
+            <label htmlFor="trabajo-sesion">¿Qué se trabajó en la sesión? (opcional)</label>
+            <textarea id="trabajo-sesion" className="form-input" rows={3} maxLength={2000} value={trabajoSesion} onChange={(e) => setTrabajoSesion(e.target.value)} placeholder="Ej: lanzamiento en carrera, defensa individual, partido 3x3…" />
+          </div>
+
           <button className="btn-electric mt-20" onClick={guardarSesionAsistencia} disabled={guardandoSesion}>
             {guardandoSesion ? <Loader2 size={18} className="spin" /> : <Save size={18} />} {guardandoSesion ? 'Guardando...' : 'Confirmar y Guardar Asistencia'}
           </button>
@@ -602,6 +651,7 @@ function StaffAsistenciaPanel({
                     <strong style={{ fontSize: '13px' }}>{sesion.fecha ? String(sesion.fecha).slice(0, 10) : 'Sin fecha'} · {sesion.rama || 'Sin rama'}</strong>
                     <div style={{ fontSize: '11px', color: 'var(--texto-secundario)', fontWeight: '700', marginTop: '3px' }}>
                       {(sesion.categorias || []).join(', ') || 'Todas las categorías'} · {sesion.entrenador_cargo || 'Sin entrenador'} · {sesion.hora_inicio || '--'}-{sesion.hora_fin || '--'}
+                      {sesion.trabajo_sesion && <div style={{ marginTop: '4px', color: 'var(--texto-principal)' }}>Trabajado: {sesion.trabajo_sesion}</div>}
                     </div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -686,6 +736,11 @@ function StaffAsistenciaPanel({
               <input type="date" className="form-input" value={filtroResumenHasta} onChange={(e) => setFiltroResumenHasta(e.target.value)} />
             </div>
           </div>
+          <div role="group" aria-label="Periodo rápido" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '12px' }}>
+            {[['semana', 'Esta semana'], ['mes', 'Este mes'], ['mesPasado', 'Mes pasado'], ['anio', 'Este año']].map(([id, etiqueta]) => (
+              <button key={id} type="button" className="btn-secondary" style={{ width: 'auto', padding: '8px 12px', fontSize: '13px' }} onClick={() => aplicarPeriodo(id)}>{etiqueta}</button>
+            ))}
+          </div>
           <button className="btn-electric mb-15" style={{ width: 'auto', padding: '10px 18px' }} onClick={cargarResumen} disabled={cargandoResumen}>
             <Search size={15} /> {cargandoResumen ? 'Buscando...' : 'Buscar'}
           </button>
@@ -702,6 +757,40 @@ function StaffAsistenciaPanel({
                 <div className="admin-stat-pill"><span>Justificados</span><h2>{totalesResumen.justificados}</h2></div>
               </div>
 
+              {resumenDeportistas.length > 0 && (
+                <div className="mb-15" data-testid="resumen-por-deportista">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                    <h5 style={{ margin: 0, fontSize: '15px' }}>Por deportista ({resumenDeportistas.length})</h5>
+                    <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '8px 12px', fontSize: '13px' }} onClick={descargarResumenExcel}>
+                      <Download size={14} /> Descargar Excel
+                    </button>
+                  </div>
+                  <input className="form-input mb-15" aria-label="Buscar deportista en el resumen" placeholder="Buscar deportista…" value={buscarEnResumen} onChange={(e) => setBuscarEnResumen(e.target.value)} />
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                      <thead>
+                        <tr style={{ textAlign: 'left', color: 'var(--texto-secundario)' }}>
+                          <th style={{ padding: '6px' }}>Deportista</th><th style={{ padding: '6px' }}>Categoría</th>
+                          <th style={{ padding: '6px' }}>Presente</th><th style={{ padding: '6px' }}>Ausente</th><th style={{ padding: '6px' }}>Justif.</th><th style={{ padding: '6px' }}>%</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {resumenDeportistasVisibles.map((d) => (
+                          <tr key={d.rut_jugador} style={{ borderTop: '1px solid var(--borde-suave)' }}>
+                            <td style={{ padding: '6px', fontWeight: '700' }}>{d.nombre}</td>
+                            <td style={{ padding: '6px' }}>{d.categoria || '—'}</td>
+                            <td style={{ padding: '6px' }}>{d.presentes}</td>
+                            <td style={{ padding: '6px', color: d.ausentes ? 'var(--rojo-alerta)' : undefined }}>{d.ausentes}</td>
+                            <td style={{ padding: '6px' }}>{d.justificados}</td>
+                            <td style={{ padding: '6px', fontWeight: '800' }}>{d.porcentaje}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
               {resumenSesiones.length === 0 && (
                 <p className="text-center text-muted" style={{ fontStyle: 'italic', fontSize: '13px' }}>Sin resultados para estos filtros.</p>
               )}
@@ -710,6 +799,7 @@ function StaffAsistenciaPanel({
                   <div>
                     <strong style={{ fontSize: '12px' }}>{sesion.fecha ? String(sesion.fecha).slice(0, 10) : 'Sin fecha'} · {sesion.rama || 'Sin rama'}</strong>
                     <div style={{ fontSize: '11px', color: 'var(--texto-secundario)' }}>{(sesion.categorias || []).join(', ') || 'Todas'} · {sesion.entrenador_cargo || 'Sin entrenador'}</div>
+                    {sesion.trabajo_sesion && <div style={{ fontSize: '12px', marginTop: '2px' }}>Trabajado: {sesion.trabajo_sesion}</div>}
                   </div>
                   <span style={{ fontSize: '11px', fontWeight: '800', color: 'var(--texto-secundario)' }}>{sesion.presentes}/{sesion.total} presentes</span>
                 </div>

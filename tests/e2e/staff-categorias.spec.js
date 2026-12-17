@@ -83,13 +83,35 @@ test('staff pasa lista solo con su categoría y la asistencia se guarda', async 
 
   const fila = page.locator('div', { has: page.getByText(pupilo, { exact: true }) }).filter({ has: page.getByRole('button', { name: 'PRESENTE' }) }).last();
   await fila.getByRole('button', { name: 'PRESENTE' }).click();
+  // Ficha médica rápida en la fila: muestra el contacto de emergencia.
+  await fila.getByRole('button', { name: /^Salud/ }).click();
+  await expect(fila.getByText('Emergencia', { exact: true })).toBeVisible();
+  await page.getByLabel('¿Qué se trabajó en la sesión? (opcional)').fill('Lanzamiento en carrera');
   await page.getByRole('button', { name: /Confirmar y Guardar Asistencia/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Confirmar y guardar' }).click();
   await expect.poll(async () => (await pool.query(
     "SELECT estado_asistencia FROM asistencia WHERE rut_jugador = $1 ORDER BY id_asistencia DESC LIMIT 1", [JUGADORES.pupilo.rut]
   )).rows[0]?.estado_asistencia, { timeout: 10000 }).toBe('presente');
+  const { rows: [guardada] } = await pool.query('SELECT trabajo_sesion FROM asistencia WHERE rut_jugador = $1 ORDER BY id_asistencia DESC LIMIT 1', [JUGADORES.pupilo.rut]);
+  expect(guardada.trabajo_sesion).toBe('Lanzamiento en carrera');
   const { rows } = await pool.query('SELECT 1 FROM asistencia WHERE rut_jugador = $1', [JUGADORES.hijoSocio.rut]);
   expect(rows).toHaveLength(0);
+});
+
+test('staff pide el resumen de asistencia por deportista con periodo y lo ve con lo trabajado', async ({ page }) => {
+  await iniciarSesion(page, CUENTAS.staff.rut);
+  await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
+  await page.getByRole('button', { name: 'Resumen', exact: true }).click();
+  await page.getByRole('button', { name: 'Este año' }).click();
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  const tabla = page.getByTestId('resumen-por-deportista');
+  // nombre corto en mayúsculas; el hijo del socio tiene el mismo y es SUB-15: debe salir una sola fila.
+  const filaPupilo = tabla.getByRole('row').filter({ has: page.getByRole('cell', { name: corto(JUGADORES.pupilo).toUpperCase(), exact: true }) });
+  await expect(filaPupilo).toHaveCount(1);
+  await expect(filaPupilo).toContainText('SUB-13');
+  await expect(filaPupilo).toContainText('100%');
+  await expect(tabla.getByRole('button', { name: /Descargar Excel/ })).toBeVisible();
+  await expect(page.getByText('Trabajado: Lanzamiento en carrera').first()).toBeVisible();
 });
 
 test('staff cita a un partido solo a deportistas de su categoría', async ({ page }) => {
@@ -331,10 +353,22 @@ test('staff: Deportistas agrupa fichas/altas/bajas/ausencias/pagos y Asistencia 
   await expect(pestanas).toHaveText(['Fichas', 'Nuevo deportista', 'Solicitar baja', 'Ausencias', 'Pagos']);
   await page.getByRole('tab', { name: 'Ausencias' }).click();
   await expect(page.getByLabel('Avisar ausencia de')).toBeVisible();
+  await page.getByRole('tab', { name: 'Fichas' }).click();
+  await expect(page.getByRole('button', { name: /Descargar nómina/ })).toBeVisible();
   await page.getByRole('tab', { name: 'Pagos' }).click();
   await expect(page.getByText(/\$\s?\d/)).toHaveCount(0);
   await page.locator('.nav-item', { hasText: 'Asistencia' }).click();
   await expect(page.getByRole('button', { name: 'Nuevo deportista' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Pasar Lista' })).toBeVisible();
   await expect(page.locator('.nav-item', { hasText: 'Citaciones' })).toBeVisible();
+});
+
+test('seguimiento y resumen por deportista del staff solo traen sus categorías', async ({ request }) => {
+  const headers = { Authorization: `Bearer ${await tokenDe(request, CUENTAS.staff.rut)}` };
+  const seg = await (await request.get(`${API}/staff/seguimiento`, { headers })).json();
+  const ruts = seg.map((s) => s.rut_jugador);
+  expect(ruts).toContain(JUGADORES.pupilo.rut);
+  expect(ruts).not.toContain(JUGADORES.hijoSocio.rut);
+  const resumen = await (await request.get(`${API}/asistencia/resumen-deportistas`, { headers })).json();
+  expect(resumen.map((r) => r.rut_jugador)).not.toContain(JUGADORES.hijoSocio.rut);
 });

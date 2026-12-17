@@ -1,11 +1,97 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarOff } from 'lucide-react';
+import { AlertTriangle, CalendarOff, Download, MessageCircle } from 'lucide-react';
 import * as api from '../api/client';
 import InformeDeudaPanel from './InformeDeudaPanel';
 import { SolicitudBajaStaff, SolicitudJugadorStaff } from './SolicitudesJugador';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 import { normalizarRutTesoreria as normalizarRutParaComparar } from '../utils/tesoreriaCuentas';
 import { soloActivos } from '../utils/estadoActivo';
+import { alertasDeportista } from '../utils/alertasStaff';
+import { telefonoParaWhatsApp } from '../utils/codigoActivacion';
+import { descargarExcel } from '../utils/exportarDeportistas';
+import { nombreCorto } from '../utils/texto';
+
+const fechaCl = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('-') : '');
+const linkWhatsapp = (tel, deportista, entrenador) => {
+  const numero = telefonoParaWhatsApp(tel);
+  if (!numero) return '';
+  const texto = `Hola, le escribe ${entrenador || 'el entrenador'} del Club Centro de Cultura Física, por ${deportista}.`;
+  return `https://wa.me/${numero}?text=${encodeURIComponent(texto)}`;
+};
+
+// Arriba del listado: WhatsApp al apoderado del deportista elegido, alertas
+// (faltas seguidas, ficha incompleta, cumpleaños) y descarga de la nómina.
+function SeguimientoStaff({ filas, pupiloActivo, entrenador, onAbrirFicha }) {
+  const [seguimiento, setSeguimiento] = useState(null);
+  useEffect(() => {
+    api.asistenciaAPI.seguimientoStaff().then((d) => setSeguimiento(Array.isArray(d) ? d : [])).catch(() => setSeguimiento([]));
+  }, []);
+  const porRut = useMemo(() => new Map((seguimiento || []).map((x) => [normalizarRutParaComparar(x.rut_jugador), x])), [seguimiento]);
+  const conAlertas = useMemo(() => filas
+    .map((j) => ({ j, alertas: alertasDeportista(j, porRut.get(normalizarRutParaComparar(j.rut_jugador))?.faltas_seguidas || 0) }))
+    .filter((x) => x.alertas.length), [filas, porRut]);
+  const telDe = (rut) => porRut.get(normalizarRutParaComparar(rut))?.telefono_apoderado;
+  const waActivo = pupiloActivo ? linkWhatsapp(telDe(pupiloActivo.rut), pupiloActivo.nombre, entrenador) : '';
+
+  const descargarNomina = () => descargarExcel('nomina_deportistas.xlsx', {
+    columnas: [['categoria', 'Categoría', 12], ['rama', 'Rama', 12], ['apellidos', 'Apellidos', 24], ['nombres', 'Nombres', 22],
+      ['rut', 'RUT', 13], ['nacimiento', 'Nacimiento', 12], ['emergencia', 'Contacto emergencia', 28], ['telEmergencia', 'Teléfono emergencia', 16],
+      ['alergias', 'Alergias', 24], ['prevision', 'Previsión', 14], ['sangre', 'Tipo de sangre', 12]],
+    filas: [...filas]
+      .sort((a, b) => String(a.categoria || '').localeCompare(String(b.categoria || ''), 'es') || String(a.apellido_paterno || '').localeCompare(String(b.apellido_paterno || ''), 'es'))
+      .map((j) => ({
+        categoria: j.categoria || '', rama: j.rama || '', apellidos: [j.apellido_paterno, j.apellido_materno].filter(Boolean).join(' '),
+        nombres: j.nombres || '', rut: j.rut_jugador || '', nacimiento: fechaCl(j.fecha_nacimiento),
+        emergencia: [j.nombre_emergencia, j.parentesco_emergencia && `(${j.parentesco_emergencia})`].filter(Boolean).join(' '),
+        telEmergencia: j.num_emergencia || '', alergias: j.alergias || '', prevision: j.prevision || '', sangre: j.tipo_sangre || '',
+      })),
+  }, 'Nómina');
+
+  return (
+    <div className="card mb-15" style={{ borderRadius: 'var(--radius-md)', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '8px 12px' }} onClick={descargarNomina}>
+          <Download size={14} /> Descargar nómina (Excel)
+        </button>
+        {pupiloActivo && (waActivo ? (
+          <a className="btn-secondary" style={{ width: 'auto', padding: '8px 12px', display: 'inline-flex', alignItems: 'center', gap: '6px' }} href={waActivo} target="_blank" rel="noreferrer">
+            <MessageCircle size={14} /> WhatsApp al apoderado de {String(pupiloActivo.nombre || '').split(' ')[0]}
+          </a>
+        ) : seguimiento && (
+          <span style={{ fontSize: '13px', color: 'var(--texto-secundario)' }}>Sin teléfono del apoderado registrado.</span>
+        ))}
+      </div>
+      {conAlertas.length > 0 && (
+        <details>
+          <summary style={{ cursor: 'pointer', fontWeight: '800', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <AlertTriangle size={15} color="#B45309" /> Para revisar ({conAlertas.length})
+          </summary>
+          <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0 0' }}>
+            {conAlertas.map(({ j, alertas }) => {
+              const wa = linkWhatsapp(telDe(j.rut_jugador), nombreCorto(j), entrenador);
+              return (
+                <li key={j.rut_jugador} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '8px 0', borderTop: '1px solid var(--borde-suave)', flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ fontSize: '14px' }}>{nombreCorto(j)}</strong> <span style={{ fontSize: '12px', color: 'var(--texto-secundario)' }}>{j.categoria}</span>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                      {alertas.map((a) => (
+                        <span key={a.tipo} style={{ fontSize: '12px', fontWeight: '800', padding: '2px 8px', borderRadius: 'var(--radius-pill)', background: a.tipo === 'faltas' ? 'rgba(255,59,48,0.1)' : a.tipo === 'cumple' ? 'rgba(52,199,89,0.12)' : 'rgba(255,149,0,0.14)', color: a.tipo === 'faltas' ? 'var(--rojo-alerta)' : a.tipo === 'cumple' ? '#1F7A3A' : '#8A4B00' }}>{a.texto}</span>
+                      ))}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button type="button" className="btn-secondary" style={{ width: 'auto', padding: '6px 10px', fontSize: '13px' }} onClick={() => onAbrirFicha(j.rut_jugador)}>Ver ficha</button>
+                    {wa && <a className="btn-secondary" style={{ width: 'auto', padding: '6px 10px', fontSize: '13px' }} href={wa} target="_blank" rel="noreferrer" aria-label={`WhatsApp al apoderado de ${nombreCorto(j)}`}><MessageCircle size={14} /></a>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
 
 // Informe de pagos del staff: solo estados por mes de sus categorías, sin montos
 // (el servidor nunca le envía dinero; lo publica Tesorería).
@@ -76,7 +162,7 @@ const PESTANAS = [
 
 // Menú "Deportistas" del staff: listado/fichas con filtros, altas, bajas,
 // ausencias e informe de pagos sin montos, todo en un solo lugar.
-export default function GestionDeportistasStaff({ usuarioAutenticado, pupilos, jugadoresActivos, onSeleccionarPupilo, fichas }) {
+export default function GestionDeportistasStaff({ usuarioAutenticado, pupilos, jugadoresActivos, pupiloActivo, onSeleccionarPupilo, fichas }) {
   const [vista, setVista] = useState('fichas');
   const jugadores = useJugadoresDeCategoriasAsignadas(usuarioAutenticado, pupilos);
   const filasJugadores = useJugadoresDeCategoriasAsignadas(usuarioAutenticado, jugadoresActivos);
@@ -93,7 +179,17 @@ export default function GestionDeportistasStaff({ usuarioAutenticado, pupilos, j
           <button key={id} type="button" role="tab" aria-selected={vista === id} className={`segment-btn ${vista === id ? 'active' : ''}`} onClick={() => setVista(id)}>{etiqueta}</button>
         ))}
       </div>
-      {vista === 'fichas' && fichas}
+      {vista === 'fichas' && (
+        <>
+          <SeguimientoStaff
+            filas={soloActivos(filasJugadores)}
+            pupiloActivo={pupiloActivo}
+            entrenador={[usuarioAutenticado?.nombres, usuarioAutenticado?.apellido_paterno].filter(Boolean).join(' ')}
+            onAbrirFicha={abrirFicha}
+          />
+          {fichas}
+        </>
+      )}
       {vista === 'nuevo' && <SolicitudJugadorStaff />}
       {vista === 'baja' && <SolicitudBajaStaff jugadores={soloActivos(filasJugadores)} />}
       {vista === 'ausencias' && <AusenciasStaff jugadores={jugadores} onAbrirFicha={abrirFicha} />}

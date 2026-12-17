@@ -3830,6 +3830,7 @@ function App() {
                 usuarioAutenticado={usuarioAutenticado}
                 pupilos={pupilosDisponibles}
                 jugadoresActivos={jugadoresActivos}
+                pupiloActivo={pupiloActivo}
                 onSeleccionarPupilo={setPupiloActivo}
                 fichas={(
                   <TarjetaJugadorPanel

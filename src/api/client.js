@@ -1295,6 +1295,9 @@ export const asistenciaAPI = {
     return handleResponse(response);
   },
   // Detalle de una sesión (una fila por jugador)
+  resumenDeportistas: async (filtros = {}) => handleResponse(await apiFetch(`${API_BASE_URL}/asistencia/resumen-deportistas${buildQuery(filtros)}`)),
+  // Faltas seguidas y teléfono del apoderado de los deportistas a cargo del staff.
+  seguimientoStaff: async () => handleResponse(await apiFetch(`${API_BASE_URL}/staff/seguimiento`)),
   getSesion: async (sesionId) => {
     const response = await apiFetch(`${API_BASE_URL}/asistencia/sesiones/${sesionId}`);
     return handleResponse(response);

@@ -64,6 +64,7 @@ import ResultadosCards from './ResultadosCards';
 import CargarResultadoModal from './CargarResultadoModal';
 import { resolverMarcador } from '../utils/marcadorCuartos';
 import { calcularResumenCitacion, esBanca } from '../utils/citaciones';
+import FichaMedicaRapida from './FichaMedicaRapida';
 import CitacionWhatsapp from './CitacionWhatsapp';
 import TarjetaPartido from './TarjetaPartido';
 import { MODULOS_ACCESO, obtenerPermisosBasePorRol, obtenerPermisosEfectivos, normalizarRol } from '../security/accessControl';
@@ -4970,6 +4971,7 @@ function SuperAdminPanel({
                       <span className="text-caption" style={{ fontWeight: 'bold' }}>
                         RUT: {jugador.rut_jugador} | Rama: {jugador.rama || 'N/A'} | Cat: {jugador.categoria || 'N/A'}
                       </span>
+                      <div style={{ marginTop: '6px' }}><FichaMedicaRapida jugador={jugador} /></div>
 
                       {requiereAutorizacion && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' }}>

@@ -2110,6 +2110,8 @@ const ensureAsistenciaExtendedColumns = async () => {
     `ALTER TABLE asistencia ADD COLUMN IF NOT EXISTS hora_fin VARCHAR(5)`,
     `ALTER TABLE asistencia ADD COLUMN IF NOT EXISTS nombre_jugador VARCHAR(255)`,
     `ALTER TABLE asistencia ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP`,
+    // Lo que se trabajó en la sesión (plan de entrenamiento); se repite en cada fila de la sesión.
+    `ALTER TABLE asistencia ADD COLUMN IF NOT EXISTS trabajo_sesion TEXT`,
     `CREATE INDEX IF NOT EXISTS idx_asistencia_sesion ON asistencia (sesion_id)`,
   ];
 
@@ -10565,47 +10567,52 @@ app.post('/api/eventos', authenticate, requireModule('citaciones'), async (req, 
 // GET: Asistencia
 // GET: lista de sesiones de asistencia (una fila por "pasar lista"), con
 // conteos agregados — base del resumen filtrable por rama/categoría/profesor.
-app.get('/api/asistencia/sesiones', authenticate, requireAnyModule('citaciones', 'asistencia_staff'), async (req, res) => {
+// WHERE de asistencia con los filtros del Resumen + el alcance del staff.
+const filtrosAsistencia = async (req) => {
   const { rama, categoria, entrenador, desde, hasta } = req.query;
-  try {
-    const condiciones = [];
-    const valores = [];
-    if (rama && rama !== 'todas') {
-      valores.push(rama);
-      condiciones.push(`LOWER(TRIM(rama)) = LOWER(TRIM($${valores.length}))`);
-    }
-    if (categoria) {
-      // Una o varias categorías separadas por coma (filtro de selección múltiple).
-      valores.push(String(categoria).split(',').map((c) => c.trim().toLowerCase()).filter(Boolean));
-      condiciones.push(`LOWER(TRIM(categoria)) = ANY($${valores.length}::text[])`);
-    }
-    if (entrenador) {
-      valores.push(`%${entrenador}%`);
-      condiciones.push(`entrenador_cargo ILIKE $${valores.length}`);
-    }
-    if (desde) {
-      valores.push(desde);
-      condiciones.push(`fecha >= $${valores.length}`);
-    }
-    if (hasta) {
-      valores.push(hasta);
-      condiciones.push(`fecha <= $${valores.length}`);
-    }
-    const alcance = await alcanceDeStaff(req.actor);
-    if (alcance.ramas.length) {
-      valores.push(alcance.ramas);
-      condiciones.push(`LOWER(TRIM(rama)) = ANY($${valores.length}::text[])`);
-    }
-    if (alcance.pares.length || alcance.solas.length) {
-      valores.push(alcance.solas, alcance.pares);
-      condiciones.push(`(LOWER(TRIM(categoria)) = ANY($${valores.length - 1}::text[])
-        OR (LOWER(TRIM(COALESCE(rama, ''))) || '|' || LOWER(TRIM(categoria))) = ANY($${valores.length}::text[]))`);
-    }
-    const where = condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '';
+  const condiciones = [];
+  const valores = [];
+  if (rama && rama !== 'todas') {
+    valores.push(rama);
+    condiciones.push(`LOWER(TRIM(rama)) = LOWER(TRIM($${valores.length}))`);
+  }
+  if (categoria) {
+    // Una o varias categorías separadas por coma (filtro de selección múltiple).
+    valores.push(String(categoria).split(',').map((c) => c.trim().toLowerCase()).filter(Boolean));
+    condiciones.push(`LOWER(TRIM(categoria)) = ANY($${valores.length}::text[])`);
+  }
+  if (entrenador) {
+    valores.push(`%${entrenador}%`);
+    condiciones.push(`entrenador_cargo ILIKE $${valores.length}`);
+  }
+  if (desde) {
+    valores.push(desde);
+    condiciones.push(`fecha >= $${valores.length}`);
+  }
+  if (hasta) {
+    valores.push(hasta);
+    condiciones.push(`fecha <= $${valores.length}`);
+  }
+  const alcance = await alcanceDeStaff(req.actor);
+  if (alcance.ramas.length) {
+    valores.push(alcance.ramas);
+    condiciones.push(`LOWER(TRIM(rama)) = ANY($${valores.length}::text[])`);
+  }
+  if (alcance.pares.length || alcance.solas.length) {
+    valores.push(alcance.solas, alcance.pares);
+    condiciones.push(`(LOWER(TRIM(categoria)) = ANY($${valores.length - 1}::text[])
+      OR (LOWER(TRIM(COALESCE(rama, ''))) || '|' || LOWER(TRIM(categoria))) = ANY($${valores.length}::text[]))`);
+  }
+  return { where: condiciones.length > 0 ? `WHERE ${condiciones.join(' AND ')}` : '', valores };
+};
 
+app.get('/api/asistencia/sesiones', authenticate, requireAnyModule('citaciones', 'asistencia_staff'), async (req, res) => {
+  try {
+    const { where, valores } = await filtrosAsistencia(req);
     const result = await pool.query(
       `SELECT
         sesion_id, fecha, rama, entrenador_cargo, hora_inicio, hora_fin,
+        MAX(trabajo_sesion) AS trabajo_sesion,
         array_agg(DISTINCT categoria) FILTER (WHERE categoria IS NOT NULL AND categoria != '') AS categorias,
         COUNT(*) AS total,
         COUNT(*) FILTER (WHERE LOWER(estado_asistencia) = 'presente') AS presentes,
@@ -10621,6 +10628,61 @@ app.get('/api/asistencia/sesiones', authenticate, requireAnyModule('citaciones',
     res.json(result.rows);
   } catch (err) {
     console.error('[GET /api/asistencia/sesiones]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET: resumen por deportista con los mismos filtros (a pedido del entrenador).
+app.get('/api/asistencia/resumen-deportistas', authenticate, requireAnyModule('citaciones', 'asistencia_staff'), async (req, res) => {
+  try {
+    const { where, valores } = await filtrosAsistencia(req);
+    const result = await pool.query(
+      `SELECT rut_jugador, MAX(nombre_jugador) AS nombre, MAX(categoria) AS categoria, MAX(rama) AS rama,
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE LOWER(estado_asistencia) = 'presente')::int AS presentes,
+        COUNT(*) FILTER (WHERE LOWER(estado_asistencia) = 'ausente')::int AS ausentes,
+        COUNT(*) FILTER (WHERE LOWER(estado_asistencia) = 'justificado')::int AS justificados
+       FROM asistencia ${where ? `${where} AND` : 'WHERE'} rut_jugador IS NOT NULL
+       GROUP BY rut_jugador
+       ORDER BY MAX(nombre_jugador) ASC`,
+      valores
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error('[GET /api/asistencia/resumen-deportistas]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET: seguimiento para el staff (sus categorías): faltas seguidas sin aviso
+// (últimos 90 días) y teléfono del apoderado para escribirle por WhatsApp.
+app.get('/api/staff/seguimiento', authenticate, requireAnyModule('asistencia_staff', 'citaciones', 'admin_dashboard'), async (req, res) => {
+  try {
+    const [jugadores, faltas] = await Promise.all([
+      pool.query(
+        `SELECT j.rut_jugador, j.rama, j.categoria, c.telefono AS telefono_apoderado
+         FROM jugadores j
+         LEFT JOIN cuentas c ON REPLACE(REPLACE(UPPER(c.rut), '.', ''), '-', '') = REPLACE(REPLACE(UPPER(j.rut_apoderado), '.', ''), '-', '')`
+      ),
+      pool.query(
+        `WITH r AS (
+           SELECT rut_jugador, estado_asistencia,
+             ROW_NUMBER() OVER (PARTITION BY rut_jugador ORDER BY fecha DESC, created_at DESC) AS rn
+           FROM asistencia WHERE rut_jugador IS NOT NULL AND fecha >= CURRENT_DATE - 90
+         )
+         SELECT rut_jugador, COALESCE(MIN(rn) FILTER (WHERE LOWER(estado_asistencia) <> 'ausente') - 1, COUNT(*))::int AS faltas_seguidas
+         FROM r GROUP BY rut_jugador`
+      ),
+    ]);
+    const alcance = await alcanceDeStaff(req.actor);
+    const faltasPorRut = new Map(faltas.rows.map((f) => [normalizarRutParaComparar(f.rut_jugador), f.faltas_seguidas]));
+    res.json(jugadores.rows.filter((j) => enAlcance(alcance, j)).map((j) => ({
+      rut_jugador: j.rut_jugador,
+      faltas_seguidas: faltasPorRut.get(normalizarRutParaComparar(j.rut_jugador)) || 0,
+      telefono_apoderado: j.telefono_apoderado || null,
+    })));
+  } catch (err) {
+    console.error('[GET /api/staff/seguimiento]', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -10752,6 +10814,7 @@ app.post('/api/asistencia/sesion', authenticate, requireAnyModule('citaciones', 
   if (!Array.isArray(registros) || registros.length === 0) {
     return res.status(400).json({ error: 'No hay registros de asistencia para guardar.' });
   }
+  const trabajoSesion = String(req.body?.trabajo_sesion || '').trim().slice(0, 2000) || null;
 
   const sesionId = `ses_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const client = await pool.connect();
@@ -10760,12 +10823,12 @@ app.post('/api/asistencia/sesion', authenticate, requireAnyModule('citaciones', 
     for (const registro of registros) {
       await client.query(
         `INSERT INTO asistencia
-          (sesion_id, fecha, rama, categoria, rut_jugador, nombre_jugador, estado_asistencia, observacion, entrenador_cargo, hora_inicio, hora_fin)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          (sesion_id, fecha, rama, categoria, rut_jugador, nombre_jugador, estado_asistencia, observacion, entrenador_cargo, hora_inicio, hora_fin, trabajo_sesion)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [
           sesionId, fecha || null, rama || null, registro.categoria || null,
           registro.rut_jugador || null, registro.nombre_jugador || '', registro.estado_asistencia || 'pendiente',
-          registro.observacion || null, entrenador_cargo || null, hora_inicio || null, hora_fin || null,
+          registro.observacion || null, entrenador_cargo || null, hora_inicio || null, hora_fin || null, trabajoSesion,
         ]
       );
     }
