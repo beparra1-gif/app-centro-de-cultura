@@ -4348,16 +4348,20 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .ms-persona { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 10px; border-radius: var(--radius-lg); background: rgba(10, 132, 255, 0.06); text-align: center; }
 .ms-persona strong { font-size: 14px; }
 .ms-categorias { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-.ms-grilla { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
-.ms-ficha { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 14px 16px; border-radius: var(--radius-lg); background: var(--blanco-tarjeta); border: 1px solid var(--borde-suave); box-shadow: 0 6px 18px rgba(11, 29, 58, 0.08); overflow: hidden; text-align: center; }
-.ms-ficha-banda { align-self: stretch; height: 56px; margin: 0 -14px -48px; background: linear-gradient(135deg, #0b1d3a, var(--azul-electrico)); }
-.ms-ficha .mc-foto { position: relative; border: 4px solid var(--blanco-tarjeta); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15); }
-.ms-ficha-nombre { margin-top: 4px; font-size: 16px; line-height: 1.2; }
+.ms-grilla { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+.ms-ficha { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 16px 18px; border-radius: var(--radius-lg); background: var(--blanco-tarjeta); border: 1px solid var(--borde-suave); box-shadow: 0 6px 18px rgba(11, 29, 58, 0.08); overflow: hidden; text-align: center; transition: transform .18s ease, box-shadow .18s ease; }
+.ms-ficha:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(11, 29, 58, 0.14); }
+/* Banda con brillo diagonal; la foto queda mitad dentro, mitad fuera */
+.ms-ficha-banda { align-self: stretch; height: 64px; margin: 0 -16px -48px; background: radial-gradient(circle at 85% -20%, rgba(255,255,255,0.28), transparent 55%), linear-gradient(135deg, #0b1d3a 10%, var(--azul-electrico)); }
+.ms-ficha .mc-foto { position: relative; background: linear-gradient(135deg, rgba(0,122,255,0.14), rgba(52,199,89,0.14)), var(--blanco-tarjeta, #fff); border: 4px solid var(--blanco-tarjeta); box-shadow: 0 6px 16px rgba(11, 29, 58, 0.22); }
+.ms-ficha-nombre { margin-top: 4px; font-size: 15px; font-weight: 900; letter-spacing: 0.3px; line-height: 1.25; }
 .ms-ficha-nivel { padding: 3px 12px; border-radius: var(--radius-pill); background: rgba(10, 108, 240, 0.1); color: var(--azul-electrico); font-size: 12px; font-weight: 800; }
-.ms-ficha-categorias { margin: 6px 0 0; width: 100%; display: grid; gap: 6px; text-align: left; }
-.ms-ficha-categorias > div { padding: 6px 10px; border-radius: var(--radius-md); background: rgba(10, 108, 240, 0.05); }
-.ms-ficha-categorias dt { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.4px; color: var(--texto-secundario); }
-.ms-ficha-categorias dd { margin: 2px 0 0; font-size: 13px; font-weight: 700; color: var(--texto-principal); }
+.ms-ficha-categorias { margin: 8px 0 0; padding-top: 12px; border-top: 1px dashed var(--borde-suave); width: 100%; display: grid; gap: 10px; text-align: left; }
+.ms-ficha-categorias dt { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ms-rama-color, var(--texto-secundario)); }
+.ms-ficha-categorias dt::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.ms-ficha-categorias dd { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.ms-chip { padding: 3px 9px; border-radius: var(--radius-pill); background: var(--ms-rama-bg, rgba(10, 108, 240, 0.08)); color: var(--ms-rama-color, var(--texto-principal)); font-size: 12px; font-weight: 800; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .ms-ficha, .ms-ficha:hover { transition: none; transform: none; } }
 
 .tc-barra-botones { display: flex; gap: 6px; flex-wrap: wrap; }
 .tc-nota { font-size: var(--texto-min); color: var(--texto-secundario); margin: -4px 0 10px; }

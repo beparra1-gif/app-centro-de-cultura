@@ -5,6 +5,7 @@ import * as api from '../api/client';
 import useModalAccesible from '../utils/useModalAccesible';
 import { ordenarCategorias } from '../utils/informeDeuda';
 import { FotoPersona } from './MuroCumpleanos';
+import { colorBadgePorRama } from '../utils/coloresRama';
 
 // Muro → "Conoce a nuestro staff técnico": entrenadores activos con su foto
 // y las categorías que tienen a cargo (las de Usuarios y Cuentas → Staff).
@@ -64,12 +65,15 @@ function VentanaStaff({ onCerrar }) {
                 <strong className="ms-ficha-nombre">{p.nombre}</strong>
                 <span className="ms-ficha-nivel">{p.nivel || 'Staff técnico'}</span>
                 <dl className="ms-ficha-categorias">
-                  {categoriasPorRama(p).map(([rama, cats]) => (
-                    <div key={rama}>
-                      <dt>{rama}</dt>
-                      <dd>{cats.join(' · ')}</dd>
-                    </div>
-                  ))}
+                  {categoriasPorRama(p).map(([rama, cats]) => {
+                    const { bg, color } = colorBadgePorRama(rama);
+                    return (
+                      <div key={rama} style={{ '--ms-rama-bg': bg, '--ms-rama-color': color }}>
+                        <dt>{rama}</dt>
+                        <dd>{cats.map((c) => <span key={c} className="ms-chip">{c}</span>)}</dd>
+                      </div>
+                    );
+                  })}
                 </dl>
               </article>
             ))}
