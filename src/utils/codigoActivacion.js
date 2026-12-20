@@ -17,7 +17,7 @@ export const mensajeCodigoActivacion = (datos) => {
     `Hola${nombre ? ` ${nombre}` : ''}! Este es tu código de activación de la app del Club Centro de Cultura Física: ${datos?.codigo}`,
     '',
     `1. Entra a ${window.location.origin}`,
-    '2. Toca "Ingreso Usuarios CCF" y luego "¿Primera vez u olvidaste tu contraseña?"',
+    '2. Toca "Iniciar sesión" y luego "¿Primera vez u olvidaste tu contraseña?"',
     `3. Elige "Tengo un código del club", ingresa tu RUT (${datos?.rut || ''}) y el código, y crea tu contraseña.`,
     '',
     `El código vence en ${datos?.vigencia_horas || 48} horas y sirve una sola vez. No lo compartas con nadie.`,

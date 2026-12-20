@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import SelectorOrden from './SelectorOrden';
+import BarraFiltros from './BarraFiltros';
 import usePreferenciaLocal, { esOrdenValido } from '../utils/usePreferenciaLocal';
-import { ordenarPersonas } from '../utils/ordenarPersonas';
+import { ordenarPersonas, opcionesOrdenMenu } from '../utils/ordenarPersonas';
 import { ordenarCategorias } from '../utils/informeDeuda';
-import { Bell, ChevronDown, Eye, Phone, Plus, Search, User, Users, X } from 'lucide-react';
+import { Bell, ChevronDown, Eye, Phone, Plus, User, Users } from 'lucide-react';
 import { filtrarCuentasQuePagan, resumirCuentasQuePagan } from '../utils/tesoreriaCuentas';
 import { anioMasAntiguo } from '../utils/deudaFamilia';
 
@@ -111,46 +111,15 @@ export default function TesoreriaCuentasPanel({
         </div>
       </div>
 
-      <div className="tc-buscador">
-        <Search size={16} className="tc-buscador-icono" />
-        <input
-          type="search"
-          className="form-input"
-          placeholder="Buscar socio, apoderado, deportista, RUT o teléfono…"
-          aria-label="Buscar en Tesorería"
-          value={texto}
-          onChange={(e) => cambiar(setTexto)(e.target.value)}
-        />
-        {texto && (
-          <button type="button" className="tc-buscador-limpiar" onClick={() => cambiar(setTexto)('')} aria-label="Limpiar búsqueda">
-            <X size={14} />
-          </button>
-        )}
-      </div>
-
-      <div className="filter-chips mb-10" role="group" aria-label="Estado de pago">
-        {FILTROS_ESTADO.map((f) => (
-          <button key={f.id} type="button" className={`filter-chip ${estado === f.id ? 'active' : ''}`} onClick={() => cambiar(setEstado)(f.id)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
-      <div className="tc-filtros-fila">
-        <div className="filter-chips" role="group" aria-label="Perfil">
-          {FILTROS_PERFIL.map((f) => (
-            <button key={f.id} type="button" className={`filter-chip ${perfil === f.id ? 'active' : ''}`} onClick={() => cambiar(setPerfil)(f.id)}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <SelectorOrden valor={orden} onCambiar={cambiar(setOrden)} opciones={['deuda', 'apellido', 'nombre', 'categoria']} />
-        {ramas.length > 1 && (
-          <select className="form-input tc-select-rama" value={rama} onChange={(e) => cambiar(setRama)(e.target.value)} aria-label="Rama">
-            <option value="todas">Todas las ramas</option>
-            {ramas.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-        )}
-      </div>
+      <BarraFiltros
+        busqueda={{ valor: texto, onCambiar: cambiar(setTexto), placeholder: 'Buscar socio, apoderado, deportista, RUT o teléfono', etiqueta: 'Buscar en Tesorería' }}
+        filtros={[
+          { clave: 'estado', etiqueta: 'Estado', valor: estado, porDefecto: 'con_deuda', opciones: FILTROS_ESTADO.map((f) => ({ valor: f.id, etiqueta: f.label })), onCambiar: cambiar(setEstado) },
+          { clave: 'perfil', etiqueta: 'Quién paga', valor: perfil, porDefecto: 'todos', opciones: FILTROS_PERFIL.map((f) => ({ valor: f.id, etiqueta: f.label })), onCambiar: cambiar(setPerfil) },
+          { clave: 'rama', etiqueta: 'Rama', valor: rama, porDefecto: 'todas', opciones: [{ valor: 'todas', etiqueta: 'Todas' }, ...ramas.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: cambiar(setRama) },
+          { clave: 'orden', etiqueta: 'Orden', valor: `${orden.orden}:${orden.dir}`, porDefecto: 'deuda:desc', opciones: opcionesOrdenMenu(['deuda', 'apellido', 'nombre', 'categoria']), onCambiar: (v) => { const [o, dir] = v.split(':'); cambiar(setOrden)({ orden: o, dir }); } },
+        ]}
+      />
 
       <div className="tc-barra-lista">
         <span>{filtradas.length} {filtradas.length === 1 ? 'resultado' : 'resultados'}</span>

@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt': AvisoActualizacion decide cuándo recargar (no a mitad de un formulario).
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'logos/club-logo.png'],
       workbox: {
         // El runtime WASM de onnxruntime (usado por @imgly/background-removal

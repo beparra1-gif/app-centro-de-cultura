@@ -2,6 +2,7 @@
 // apoderado, o de cuentas con sus pupilos, para pasar en limpio quiénes
 // están. La columna "¿Sigue?" va vacía a propósito: se marca a mano.
 import { estaActivo } from './estadoActivo';
+import { coincideAlguna, mismoTexto } from './texto';
 import { DATOS_CLUB } from '../legal/avisoPrivacidad';
 
 const norm = (rut = '') => String(rut || '').replace(/[.\s-]/g, '').trim().toUpperCase();
@@ -193,4 +194,17 @@ export const descargarPdf = async (nombreArchivo, { columnas, filas, grupo }, ti
     doc.text(`Página ${p} de ${paginas}`, ancho - mx, alto - 14, { align: 'right' });
   }
   doc.save(nombreArchivo.replace(/\s+/g, '_'));
+};
+
+// Panel → Exportar datos: filas que se exportan con los filtros elegidos.
+const perfilDe = (c) => {
+  const p = String(c.perfil_principal || c.rol || 'apoderado').toLowerCase();
+  return p === 'deportista' ? 'jugador' : p;
+};
+export const filtrarParaExportar = ({ que, jugadores = [], cuentas = [], estado = 'todos', rama = 'todas', categorias = [], perfil = 'todos' }) => {
+  const porEstado = (x) => estado === 'todos' || (estado === 'activos' ? estaActivo(x) : !estaActivo(x));
+  if (que === 'deportistas') {
+    return jugadores.filter((j) => porEstado(j) && (rama === 'todas' || mismoTexto(j.rama, rama)) && coincideAlguna(categorias, j.categoria));
+  }
+  return cuentas.filter((c) => porEstado(c) && (perfil === 'todos' || perfilDe(c) === perfil));
 };

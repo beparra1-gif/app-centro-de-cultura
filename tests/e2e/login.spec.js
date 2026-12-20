@@ -35,19 +35,19 @@ test.afterAll(async () => {
 
 test('login y navegación básica a Panel y Muro', async ({ page }) => {
   await page.goto('/');
-  await page.getByText('Ingreso Usuarios CCF').click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
 
   await page.getByPlaceholder('RUT').fill(RUT);
   await page.getByPlaceholder('Contraseña').fill(PASSWORD);
   await page.getByRole('button', { name: /ingres|entrar|acceder/i }).click();
 
-  const panelNav = page.locator('.nav-item', { hasText: 'Panel' });
+  const panelNav = page.locator('.nav-item', { hasText: 'Inicio' });
   await expect(panelNav).toBeVisible({ timeout: 15000 });
   await panelNav.click();
   // El Panel es una lista agrupada con cada destino a un toque.
-  await expect(page.getByRole('button', { name: /Tesorería/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Resumen del club/ })).toBeVisible();
+  await expect(page.locator('.pn-item', { hasText: 'Tesorería' })).toBeVisible();
+  await expect(page.locator('.pn-item', { hasText: 'Resumen del club' })).toBeVisible();
 
-  await page.locator('.nav-item', { hasText: 'Muro' }).click();
+  await page.getByRole('button', { name: 'Muro', exact: true }).click();
   await expect(page.locator('.nav-item.active', { hasText: 'Muro' })).toBeVisible();
 });

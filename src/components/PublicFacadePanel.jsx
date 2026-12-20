@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react';
-import { Bell, ChevronLeft, ExternalLink, Eye, EyeOff, Lock, Mail, MapPin, MessageCircle, Trophy, User, Users } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import useModalAccesible from '../utils/useModalAccesible';
+import FichaProfesor from './FichaProfesor';
+import CuentaTransferencia from './CuentaTransferencia';
+import { CUENTA_DEPORTISTAS } from '../legal/cuentasBancarias';
+import { CONDICIONES_DONACIONES, VERSION_DONACIONES } from '../legal/donaciones';
+import { Bell, ChevronLeft, HandHeart, Handshake, Info, X, ExternalLink, Eye, EyeOff, Lock, Mail, MapPin, MessageCircle, Trophy, User, Users } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import LogoAvatar from './LogoAvatar';
 import { absolutizarLogoUrl } from '../utils/logoResolver';
-import { DATOS_CLUB } from '../legal/avisoPrivacidad';
 import { estiloTema, temaDeEquipo } from '../utils/coloresEquipo';
 
 import { esUrlImagen, esUrlYoutube, esUrlVimeo, esUrlVideoInterno, obtenerIdYoutube, obtenerIdVimeo } from '../utils/contenidoMultimedia';
@@ -227,30 +232,185 @@ function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, o
 
 const REDES_CONOCENOS = [['instagram', 'Instagram'], ['facebook', 'Facebook'], ['tiktok', 'TikTok'], ['youtube', 'YouTube'], ['web', 'Sitio web']];
 
-// Página Conócenos: la arma el super admin desde el Panel; solo se muestra lo que tiene contenido.
-function ConocenosPublico({ abrirContactoWhatsApp }) {
+// Página Conócenos: portada para quienes quieren entrar al club. La arma el
+// super admin desde el Panel; solo se muestra lo que tiene contenido.
+function HojaDonaciones({ onCerrar }) {
+  useModalAccesible(true, onCerrar);
+  const [tipo, setTipo] = useState('donacion');
+  const [anonimo, setAnonimo] = useState(false);
+  const [archivo, setArchivo] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  const [enviado, setEnviado] = useState(null);
+  const esDonacion = tipo === 'donacion';
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    const datos = new FormData(e.currentTarget);
+    if (!String(datos.get('correo') || '').trim() && !String(datos.get('telefono') || '').trim()) {
+      showToast({ message: 'Deja un correo o un teléfono para contactarte.', type: 'error' });
+      return;
+    }
+    datos.set('tipo', tipo);
+    datos.set('anonimo', String(esDonacion && anonimo));
+    datos.set('acepta', String(datos.get('acepta') === 'on'));
+    datos.delete('comprobante');
+    if (esDonacion && archivo) datos.set('comprobante', archivo);
+    setEnviando(true);
+    try {
+      await api.aportesAPI.enviar(datos);
+      setEnviado(tipo);
+    } catch (err) {
+      showToast({ message: err.message || 'No se pudo enviar. Intenta de nuevo.', type: 'error' });
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return createPortal(
+    <div className="na-fondo" role="presentation" onClick={onCerrar}>
+      <div className="na-hoja cn-hoja-donaciones" role="dialog" aria-modal="true" aria-labelledby="cn-don-titulo" onClick={(e) => e.stopPropagation()}>
+        <header className="na-hoja-cabecera">
+          <strong id="cn-don-titulo">Donaciones y auspicios</strong>
+          <button type="button" className="fp-cerrar" onClick={onCerrar} aria-label="Cerrar"><X size={20} /></button>
+        </header>
+
+        {enviado ? (
+          <div className="cn-don-listo" role="status">
+            <span className="cn-don-listo-icono" aria-hidden="true"><HandHeart size={34} /></span>
+            <h3>¡Muchas gracias!</h3>
+            <p>{enviado === 'auspicio'
+              ? 'Recibimos tus datos. La directiva del club te contactará para conversar el auspicio.'
+              : 'Recibimos tu donación. La directiva la revisará y te contactará si hace falta algún dato.'}</p>
+            <button type="button" className="btn-electric" onClick={onCerrar}>Listo</button>
+          </div>
+        ) : (
+          <form className="cn-don-form" onSubmit={enviar}>
+            <div className="cn-don-tipo" role="radiogroup" aria-label="¿Qué quieres hacer?">
+              {[['donacion', 'Donar', HandHeart], ['auspicio', 'Auspiciar', Handshake]].map(([v, t, Icono]) => (
+                <button key={v} type="button" role="radio" aria-checked={tipo === v} className={tipo === v ? 'activo' : ''} onClick={() => setTipo(v)}>
+                  <Icono size={18} aria-hidden="true" /> {t}
+                </button>
+              ))}
+            </div>
+            <p className="cn-don-intro">{esDonacion
+              ? 'Transfiere a la cuenta del club y cuéntanos de tu aporte. Si ya transferiste, adjunta el comprobante.'
+              : 'Déjanos tus datos y qué te gustaría auspiciar. Te contactaremos.'}</p>
+
+            <label className="cn-campo"><span>{esDonacion ? 'Tu nombre' : 'Nombre de contacto'}</span>
+              <input name="nombre" required maxLength={120} autoComplete="name" />
+            </label>
+            {!esDonacion && (
+              <label className="cn-campo"><span>Empresa o marca</span>
+                <input name="empresa" maxLength={120} autoComplete="organization" />
+              </label>
+            )}
+            <div className="cn-campos-dos">
+              <label className="cn-campo"><span>Correo</span>
+                <input name="correo" type="email" maxLength={120} autoComplete="email" />
+              </label>
+              <label className="cn-campo"><span>Teléfono</span>
+                <input name="telefono" type="tel" maxLength={30} autoComplete="tel" placeholder="+56 9" />
+              </label>
+            </div>
+            <label className="cn-campo"><span>{esDonacion ? 'Monto donado (opcional)' : 'Monto aproximado (opcional)'}</span>
+              <input name="monto" inputMode="numeric" maxLength={12} placeholder="$" />
+            </label>
+            {esDonacion ? (
+              <>
+                <CuentaTransferencia cuenta={{ ...CUENTA_DEPORTISTAS, titulo: 'Cuenta para donar' }} />
+                <label className="cn-campo cn-archivo">
+                  <span>Comprobante de transferencia (opcional)</span>
+                  <input name="comprobante" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => setArchivo(e.target.files?.[0] || null)} />
+                  <small>{archivo ? archivo.name : 'Imagen o PDF, máximo 5 MB.'}</small>
+                </label>
+                <fieldset className="cn-don-publicar">
+                  <legend>¿Cómo quieres aparecer?</legend>
+                  <label><input type="radio" name="publicar" checked={!anonimo} onChange={() => setAnonimo(false)} /> <span><strong>Con mi nombre</strong>Para agradecerte en la página del club.</span></label>
+                  <label><input type="radio" name="publicar" checked={anonimo} onChange={() => setAnonimo(true)} /> <span><strong>Anónima</strong>Tu nombre no se publica en ninguna parte.</span></label>
+                </fieldset>
+              </>
+            ) : (
+              <label className="cn-campo"><span>¿Qué te gustaría auspiciar?</span>
+                <textarea name="descripcion" required maxLength={2000} rows={4} placeholder="Ej.: camisetas de una categoría, un torneo, implementación…" />
+              </label>
+            )}
+
+            <details className="cn-don-condiciones">
+              <summary>Ver condiciones de donaciones y auspicios</summary>
+              {CONDICIONES_DONACIONES.map((c) => (
+                <section key={c.titulo} className="cn-condicion">
+                  <h4>{c.titulo}</h4>
+                  <p>{c.texto}</p>
+                </section>
+              ))}
+              <p className="cn-version">Condiciones vigentes desde {VERSION_DONACIONES}.</p>
+            </details>
+            <label className="cn-don-acepto"><input type="checkbox" name="acepta" required /> <span>Leí y acepto las condiciones y el uso de mis datos para contactarme.</span></label>
+
+            <button type="submit" className="btn-electric cn-don-enviar" disabled={enviando}>
+              {enviando ? 'Enviando…' : esDonacion ? 'Enviar donación' : 'Quiero auspiciar'}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+const ANIO_FUNDACION = 1921;
+
+function ConocenosPublico({ abrirContactoWhatsApp, onIrVistaPublica }) {
   const [d, setD] = useState(null);
+  const [hojaDonar, setHojaDonar] = useState(false);
   useEffect(() => { api.conocenosAPI.get().then(setD).catch(() => setD({})); }, []);
+  const [gracias, setGracias] = useState([]);
+  useEffect(() => { api.conocenosAPI.agradecimientos().then((l) => setGracias(Array.isArray(l) ? l : [])).catch(() => {}); }, []);
   if (!d) return <p className="text-muted text-center mt-20">Cargando...</p>;
   const wa = String(d.whatsapp || '').replace(/\D/g, '');
   const redes = REDES_CONOCENOS.filter(([k]) => d.redes?.[k]);
   const parrafos = (texto) => String(texto).split(/\n{2,}/).map((t, i) => <p key={i} className="conocenos-texto">{t}</p>);
-  return (
-    <div className="fade-in">
-      <h3 className="section-title mt-20">Conócenos</h3>
-      <div className="card mb-15" style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 12px 28px rgba(15,23,42,0.06)', textAlign: 'center' }}>
-        <LogoAvatar nombre="Centro de Cultura Física" logoUrl="/logos/club-logo.png" tipo="club" size={72} borderRadius="999px" style={{ display: 'flex', margin: '0 auto 10px' }} />
-        <h4 style={{ margin: '0 0 6px', fontSize: '18px', fontWeight: 900 }}>{DATOS_CLUB.nombre}</h4>
-        {d.descripcion && <p style={{ margin: '0 0 12px', fontSize: '14px', color: 'var(--texto-secundario)', lineHeight: 1.5 }}>{d.descripcion}</p>}
-        <button className="btn-electric mt-15" onClick={abrirContactoWhatsApp}><MessageCircle size={16} /> Escríbenos por WhatsApp</button>
-      </div>
+  const profesores = d.profesores || [];
+  const categorias = new Set(profesores.flatMap((p) => (p.categorias || []).map((c) => String(c).split('|').pop().trim().toUpperCase())));
+  const ramas = new Set(profesores.flatMap((p) => [...(p.ramas || []), ...(p.categorias || []).filter((c) => c.includes('|')).map((c) => c.split('|')[0])]).map((r) => String(r).trim().toUpperCase()).filter(Boolean));
+  const cifras = [
+    [new Date().getFullYear() - ANIO_FUNDACION, 'años de historia'],
+    ramas.size > 0 && [ramas.size, ramas.size === 1 ? 'rama' : 'ramas'],
+    categorias.size > 0 && [categorias.size, 'categorías'],
+    profesores.length > 0 && [profesores.length, profesores.length === 1 ? 'profesor' : 'profesores'],
+  ].filter(Boolean).slice(0, 3);
 
-      {d.historia && <div className="card mb-15 conocenos-card"><h4>Nuestra historia</h4>{parrafos(d.historia)}</div>}
+  return (
+    <div className="cn fade-in">
+      <header className="cn-hero">
+        <div className="cn-hero-foto" style={d.portada ? { backgroundImage: `url(${absolutizarLogoUrl(d.portada)})` } : undefined} aria-hidden="true" />
+        <img src="/logos/club-logo.png" alt="Escudo Club Centro de Cultura Física" className="cn-hero-escudo" />
+        <h1>Centro de Cultura Física</h1>
+        <p className="cn-hero-sub">Viña del Mar · desde {ANIO_FUNDACION}</p>
+        {d.descripcion && <p className="cn-hero-desc">{d.descripcion}</p>}
+        <div className="cn-cifras">
+          {cifras.map(([n, t]) => <div key={t}><strong>{n}</strong><span>{t}</span></div>)}
+        </div>
+      </header>
+
+      {(d.historia || d.hitos?.length > 0) && (
+        <section className="cn-seccion" aria-labelledby="cn-historia">
+          <h2 id="cn-historia" className="cn-titulo">Nuestra historia</h2>
+          <div className="cn-tarjeta">
+            {d.historia && parrafos(d.historia)}
+            {d.hitos?.length > 0 && (
+              <ol className="cn-linea">
+                {d.hitos.map((h, i) => <li key={i}>{h.anio && <strong>{h.anio}</strong>}<span>{h.texto}</span></li>)}
+              </ol>
+            )}
+          </div>
+        </section>
+      )}
 
       {d.fotos?.length > 0 && (
-        <div className="card mb-15 conocenos-card">
-          <h4>Fotos</h4>
-          <div className="conocenos-fotos">
+        <section className="cn-seccion" aria-labelledby="cn-fotos">
+          <h2 id="cn-fotos" className="cn-titulo">Galería</h2>
+          <div className="cn-galeria">
             {d.fotos.map((f) => (
               <figure key={f.url}>
                 <img src={absolutizarLogoUrl(f.url)} alt={f.titulo || 'Foto del club'} loading="lazy" />
@@ -258,43 +418,93 @@ function ConocenosPublico({ abrirContactoWhatsApp }) {
               </figure>
             ))}
           </div>
-        </div>
+        </section>
+      )}
+
+      {d.campeonatos?.length > 0 && (
+        <section className="cn-seccion" aria-labelledby="cn-campeonatos">
+          <h2 id="cn-campeonatos" className="cn-titulo">Campeonatos</h2>
+          <ul className="cn-campeonatos">
+            {d.campeonatos.map((c, i) => (
+              <li key={i}>
+                <span className={`cn-trofeo ${/campe[oó]n/i.test(c.resultado) && !/sub/i.test(c.resultado.split(' ')[0]) ? 'oro' : ''}`} aria-hidden="true"><Trophy size={20} /></span>
+                <span><strong>{c.nombre}</strong><small>{[c.anio, c.resultado].filter(Boolean).join(' · ')}</small></span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {profesores.length > 0 && (
+        <section className="cn-seccion" aria-labelledby="cn-profes">
+          <h2 id="cn-profes" className="cn-titulo">Categorías y profesores</h2>
+          <div className="ms-grilla cn-profes">
+            {profesores.map((p) => <FichaProfesor key={p.id || p.nombre} p={p} />)}
+          </div>
+        </section>
       )}
 
       {(d.secciones || []).map((x) => (
-        <div key={x.titulo} className="card mb-15 conocenos-card"><h4>{x.titulo}</h4>{parrafos(x.texto)}</div>
+        <section key={x.titulo} className="cn-seccion">
+          <h2 className="cn-titulo">{x.titulo}</h2>
+          <div className="cn-tarjeta">{parrafos(x.texto)}</div>
+        </section>
       ))}
 
-      {d.directorio?.length > 0 && (
-        <div className="card mb-15 conocenos-card">
-          <h4>Directorio</h4>
-          {d.directorio.map((p) => (
-            <p key={`${p.cargo}-${p.nombre}`} className="conocenos-fila" style={{ margin: 0 }}><Users size={18} /> <span>{p.cargo && <strong>{p.cargo}: </strong>}{p.nombre}</span></p>
-          ))}
-        </div>
+
+      {d.mostrar_donaciones !== false && gracias.length > 0 && (
+        <section className="cn-seccion" aria-labelledby="cn-gracias">
+          <h2 id="cn-gracias" className="cn-titulo">Gracias por su apoyo</h2>
+          <div className="cn-gracias">
+            {gracias.map((g, i) => <span key={`${g.nombre}-${i}`} className={g.tipo === 'auspicio' ? 'auspicio' : ''}>{g.tipo === 'auspicio' ? <Handshake size={14} aria-hidden="true" /> : <HandHeart size={14} aria-hidden="true" />} {g.nombre}</span>)}
+          </div>
+        </section>
       )}
 
-      {(wa || d.correo || d.direccion || redes.length > 0) && (
-        <div className="card mb-15 conocenos-card">
-          <h4>Contacto</h4>
+      {d.direccion && (
+        <section className="cn-seccion" aria-labelledby="cn-ubicacion">
+          <h2 id="cn-ubicacion" className="cn-titulo">Ubicación</h2>
+          <div className="cn-tarjeta">
+            <a className="conocenos-fila" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.direccion)}`} target="_blank" rel="noreferrer"><MapPin size={18} /> {d.direccion} · Cómo llegar</a>
+            <iframe title="Ubicación del club en el mapa" className="conocenos-mapa" loading="lazy" referrerPolicy="no-referrer-when-downgrade"
+              src={`https://maps.google.com/maps?q=${encodeURIComponent(d.direccion)}&z=16&output=embed`} />
+          </div>
+        </section>
+      )}
+
+      {d.directorio?.length > 0 && (
+        <section className="cn-seccion" aria-labelledby="cn-directorio">
+          <h2 id="cn-directorio" className="cn-titulo">Directiva</h2>
+          <div className="cn-tarjeta">
+            {d.directorio.map((p) => (
+              <p key={`${p.cargo}-${p.nombre}`} className="conocenos-fila" style={{ margin: 0 }}><Users size={18} /> <span>{p.cargo && <strong>{p.cargo}: </strong>}{p.nombre}</span></p>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="cn-seccion" aria-labelledby="cn-contacto">
+        <h2 id="cn-contacto" className="cn-titulo">Contacto</h2>
+        <div className="cn-tarjeta">
           {wa && <a className="conocenos-fila" href={`https://wa.me/${wa}`} target="_blank" rel="noreferrer"><MessageCircle size={18} /> {d.whatsapp}</a>}
           {d.correo && <a className="conocenos-fila" href={`mailto:${d.correo}`}><Mail size={18} /> {d.correo}</a>}
           {redes.map(([k, t]) => <a key={k} className="conocenos-fila" href={d.redes[k]} target="_blank" rel="noreferrer"><ExternalLink size={18} /> {t}</a>)}
-          {d.direccion && (
-            <>
-              <a className="conocenos-fila" href={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(d.direccion)}`} target="_blank" rel="noreferrer"><MapPin size={18} /> {d.direccion} · Cómo llegar</a>
-              <iframe title="Ubicación del club en el mapa" className="conocenos-mapa" loading="lazy" referrerPolicy="no-referrer-when-downgrade"
-                src={`https://maps.google.com/maps?q=${encodeURIComponent(d.direccion)}&z=16&output=embed`} />
-            </>
-          )}
         </div>
+      </section>
+
+      {/* En el body: dentro de .ios-main el position:fixed quedaba al final del contenido. */}
+      {createPortal(
+        <nav className="cn-barra" aria-label="Acciones de Conócenos">
+          <button type="button" className="cn-barra-inicio" onClick={() => onIrVistaPublica?.('inicio')}><ChevronLeft size={18} aria-hidden="true" /> Inicio</button>
+          {d.mostrar_donaciones !== false && (
+            <button type="button" className="cn-barra-donar" aria-label="Donaciones y auspicios" onClick={() => setHojaDonar(true)}><HandHeart size={18} aria-hidden="true" /> Donar</button>
+          )}
+          <button type="button" className="cn-barra-parte" onClick={abrirContactoWhatsApp}><MessageCircle size={18} aria-hidden="true" /> Quiero ser parte</button>
+        </nav>,
+        document.body
       )}
 
-      <div className="card mb-15 conocenos-card">
-        <h4>¿Quieres ser parte?</h4>
-        <p className="conocenos-texto">Escríbenos para conocer las ramas, categorías y horarios de entrenamiento, o para hacerte socio del club.</p>
-        <button className="btn-secondary" onClick={abrirContactoWhatsApp}><MessageCircle size={16} /> Quiero más información</button>
-      </div>
+      {hojaDonar && <HojaDonaciones onCerrar={() => setHojaDonar(false)} />}
     </div>
   );
 }
@@ -315,8 +525,14 @@ function PublicFacadePanel({
   comunicacionesPublicas,
   ingresarATorneo,
   onTemaTorneo,
+  onIrVistaPublica,
 }) {
   const [mostrarClave, setMostrarClave] = useState(false);
+  // La animación de bienvenida se ve una vez por sesión del navegador (no al volver del login).
+  const [animarBienvenida] = useState(() => {
+    try { return !sessionStorage.getItem('bienvenidaVista'); } catch { return true; }
+  });
+  useEffect(() => { try { sessionStorage.setItem('bienvenidaVista', '1'); } catch { /* modo privado */ } }, []);
   // null = formulario de ingreso normal; 'pedir' | 'canjear' = acceso con
   // código por correo (AccesoConCodigo).
   const [modoCodigo, setModoCodigo] = useState(null);
@@ -410,16 +626,53 @@ function PublicFacadePanel({
 
   return (
     <>
-      {vistaPublica === 'inicio' && (
+      {vistaPublica === 'inicio' && !mostrarFormularioLogin && (
+        // Bienvenida a pantalla completa: escudo grande, logo con la frase, saludo y entrar.
+        <section className={`bienvenida ${animarBienvenida ? 'bienvenida-animada' : ''} ${torneoPortada ? 'con-torneo' : ''}`} aria-label="Bienvenida">
+          <span className="bienvenida-olas" aria-hidden="true"><span /><span /></span>
+          <span className="bienvenida-marco">
+            <span className="bienvenida-anillo" aria-hidden="true" />
+            <span className="bienvenida-onda" aria-hidden="true" />
+            <img src="/logos/club-logo.png" alt="Escudo Club Centro de Cultura Física" className="bienvenida-escudo" />
+          </span>
+          <img src="/logos/Club-frase.png" alt="" className="bienvenida-frase" />
+          <h1 className="bienvenida-saludo">¡Bienvenido!</h1>
+          <button type="button" className="bienvenida-entrar" onClick={() => abrirFormularioLogin('socios')}>
+            <User size={18} aria-hidden="true" /> Iniciar sesión
+          </button>
+          <button type="button" className="bienvenida-torneo bienvenida-conoce" onClick={() => onIrVistaPublica?.('conocenos')}>
+            <Info size={18} aria-hidden="true" /> Conócenos
+          </button>
+          {torneoPortada && (
+            // Torneo activo marcado "Mostrar en la portada": ocupa la parte de abajo con su logo al centro.
+            <div className="bienvenida-torneo-card">
+              <span className="btc-envivo"><span aria-hidden="true" /> Torneo en curso</span>
+              <span className="btc-logo">
+                {torneoPortada.logo_url ? <img src={absolutizarLogoUrl(torneoPortada.logo_url)} alt="" /> : <Trophy size={40} aria-hidden="true" />}
+              </span>
+              <strong className="btc-nombre">{torneoPortada.nombre_torneo}</strong>
+              {(() => {
+                const fechas = [torneoPortada.fecha_inicio, torneoPortada.fecha_fin].filter(Boolean).map((f) => String(f).slice(0, 10).split('-').reverse().slice(0, 2).join('/'));
+                const clubes = new Set(equiposTorneo.map((e) => e.nombre_equipo)).size;
+                const datos = [torneoPortada.rama && torneoPortada.rama, fechas.length && fechas.join(' al '), clubes > 0 && `${clubes} clubes`].filter(Boolean);
+                return datos.length > 0 && <span className="btc-datos">{datos.join(' · ')}</span>;
+              })()}
+              <button type="button" className="btc-entrar" aria-label={`Ingresar al torneo ${torneoPortada.nombre_torneo}`} onClick={() => abrirFormularioLogin('invitado')}>
+                <Trophy size={18} aria-hidden="true" /> Ingresar al torneo
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {vistaPublica === 'inicio' && mostrarFormularioLogin && (
         <div className={`text-center login-card-main hero-panel ${temaClub && tipoLoginSeleccionado === 'invitado' ? 'hero-equipo' : ''}`} style={{ borderRadius: 'var(--radius-lg)', boxShadow: '0 18px 44px rgba(15,23,42,0.08)', ...(tipoLoginSeleccionado === 'invitado' ? estiloTema(temaClub) : {}) }}>
-          <div className="hero-official-stack">
-            <span className="hero-badge" style={{ borderRadius: 'var(--radius-pill)', padding: '7px 16px', fontWeight: '800', display: 'inline-flex', alignItems: 'center' }}>
-              Portal Oficial
-            </span>
-            {tipoLoginSeleccionado === 'invitado' && clubElegido
-              ? <LogoAvatar nombre={clubElegido.nombre_equipo} logoUrl={clubElegido.logo_url} tipo="club" size={112} borderRadius="18px" objectFit="contain" className="home-brand-logo-only" style={{ display: 'flex', margin: '0 auto', ...(clubElegido.logo_url ? { border: 'none', background: 'transparent', boxShadow: 'none' } : {}) }} />
-              : <LogoAvatar nombre="Centro de Cultura Física" logoUrl="/logos/club-logo.png" tipo="club" size={96} borderRadius="999px" className="home-brand-logo-only" style={{ display: 'flex', margin: '0 auto' }} />}
-          </div>
+          {/* Solo el logo del club visitante en el acceso al torneo; el escudo propio ya no va aquí. */}
+          {tipoLoginSeleccionado === 'invitado' && clubElegido && (
+            <div className="hero-official-stack">
+              <LogoAvatar nombre={clubElegido.nombre_equipo} logoUrl={clubElegido.logo_url} tipo="club" size={112} borderRadius="18px" objectFit="contain" className="home-brand-logo-only" style={{ display: 'flex', margin: '0 auto', ...(clubElegido.logo_url ? { border: 'none', background: 'transparent', boxShadow: 'none' } : {}) }} />
+            </div>
+          )}
 
           {!mostrarFormularioLogin ? (
             <div className="login-botones-iniciales">
@@ -504,7 +757,7 @@ function PublicFacadePanel({
             </form>
           ) : (
             <form className="login-form-real fade-in" onSubmit={handleLoginSubmit} style={{ borderRadius: 'var(--radius-lg)' }}>
-              <h4 className="login-form-title">Acceso Oficial</h4>
+              <h4 className="login-form-title">Iniciar sesión</h4>
               <div className="input-group-login">
                 <User size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
                 <input type="text" placeholder="RUT" value={rutInput} onChange={e => setRutInput(e.target.value)} required />
@@ -564,7 +817,7 @@ function PublicFacadePanel({
         </div>
       )}
 
-      {vistaPublica === 'conocenos' && <ConocenosPublico abrirContactoWhatsApp={abrirContactoWhatsApp} />}
+      {vistaPublica === 'conocenos' && <ConocenosPublico abrirContactoWhatsApp={abrirContactoWhatsApp} onIrVistaPublica={onIrVistaPublica} />}
     </>
   );
 }

@@ -1,7 +1,7 @@
 // Registro de errores, cumpleaños del mes, posibles hermanos, "Deshacer"
 // tras un pago manual y orden recordado entre visitas.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, elegirFiltro } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const dv = (cuerpo) => {
@@ -48,7 +48,7 @@ test('un error del navegador queda en Panel → Errores recientes', async ({ pag
   await expect.poll(async () => (await pool.query('SELECT veces, rol FROM errores_app WHERE mensaje = $1', [MENSAJE_ERROR])).rows[0]?.rol, { timeout: 10000 }).toBe('super_admin');
 
   await page.reload();
-  await page.getByRole('button', { name: /Errores recientes/ }).click();
+  await page.getByRole('button', { name: /Errores recientes/ }).first().click();
   const item = page.locator('.ea-item', { hasText: MENSAJE_ERROR });
   await expect(item).toBeVisible();
   await item.locator('.ea-cabecera').click();
@@ -87,7 +87,7 @@ test('Por cobrar: los hermanos sin apoderado salen en una sola fila', async ({ p
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Tesorería' }).first().click();
   await page.getByLabel('Buscar en Tesorería').fill('mellizo');
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await elegirFiltro(page, 'Estado', 'Todas');
   const filas = page.locator('article.tc-fila');
   await expect(filas).toHaveCount(1);
   await expect(filas.first()).toContainText('Hermanos GEMELO');
@@ -98,7 +98,7 @@ test('pago manual: "Deshacer" borra el pago recién registrado', async ({ page }
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Tesorería' }).first().click();
   await page.getByLabel('Buscar en Tesorería').fill(JUGADORES.pupilo.nombres);
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await elegirFiltro(page, 'Estado', 'Todas');
   await page.locator('.tc-linea', { hasText: JUGADORES.pupilo.nombres }).getByRole('button', { name: /Pago/ }).click();
   await page.getByRole('button', { name: 'Ene', exact: true }).click();
   await page.getByRole('button', { name: 'Registrar y Confirmar' }).click();
@@ -115,10 +115,10 @@ test('pago manual: "Deshacer" borra el pago recién registrado', async ({ page }
 test('el orden elegido se recuerda al volver', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByLabel('Ordenar por').selectOption('edad');
+  await elegirFiltro(page, 'Orden', 'Edad · Menor edad primero');
   await page.reload();
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await expect(page.getByLabel('Ordenar por')).toHaveValue('edad');
+  await expect(page.getByRole('button', { name: 'Orden: Edad · Menor edad primero' })).toBeVisible();
 });
 
 test('Muro: una familia ve los cumpleaños de hoy, con foto y sin año ni edad', async ({ page, request }) => {

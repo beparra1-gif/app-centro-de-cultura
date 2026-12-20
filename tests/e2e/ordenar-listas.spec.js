@@ -1,6 +1,6 @@
 // "Ordenar por" en Informes de deuda, Tesorería y Usuarios y Cuentas.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, elegirFiltro } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 test.describe.configure({ mode: 'serial' });
@@ -36,7 +36,7 @@ test('Usuarios y Cuentas: deportistas por fecha de nacimiento', async ({ page })
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E');
-  await page.getByLabel('Ordenar por').selectOption('nacimiento');
+  await elegirFiltro(page, 'Orden', 'Fecha de nacimiento · Más antigua primero');
   const nombres = await nombresEn(page.locator('.fp-nombre-link'));
   expect(nombres[0]).toMatch(/E2E Jugador/i);
   expect(nombres[nombres.length - 1]).toMatch(/E2E Pupilo/i);
@@ -46,8 +46,8 @@ test('Tesorería Por cobrar: ordenar por apellido A→Z', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Tesorería' }).first().click();
   await page.getByLabel('Buscar en Tesorería').fill('e2e');
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
-  await page.getByLabel('Ordenar por').selectOption('apellido');
-  await expect(page.getByRole('button', { name: /Invertir orden \(ahora: A → Z\)/ })).toBeVisible();
+  await elegirFiltro(page, 'Estado', 'Todas');
+  await elegirFiltro(page, 'Orden', 'Apellido · A → Z');
+  await expect(page.getByRole('button', { name: 'Orden: Apellido · A → Z' })).toBeVisible();
   await expect(page.locator('article.tc-fila').first()).toBeVisible();
 });

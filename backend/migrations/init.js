@@ -255,6 +255,27 @@ const createSchema = async () => {
     await pool.query(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS permisos_override JSONB DEFAULT '{}'::jsonb`);
     await pool.query(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS requiere_foto_perfil BOOLEAN DEFAULT false`);
     await pool.query(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS categorias_asignadas JSONB DEFAULT '[]'::jsonb`);
+    // Donaciones y auspicios del formulario público de Conócenos (server.js: asegurarTablaAportes).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS aportes (
+        id SERIAL PRIMARY KEY,
+        tipo VARCHAR(12) NOT NULL,
+        nombre VARCHAR(120) NOT NULL,
+        empresa VARCHAR(120),
+        correo VARCHAR(120),
+        telefono VARCHAR(30),
+        monto INTEGER,
+        descripcion TEXT,
+        anonimo BOOLEAN NOT NULL DEFAULT FALSE,
+        comprobante BYTEA,
+        comprobante_mime VARCHAR(40),
+        estado VARCHAR(12) NOT NULL DEFAULT 'nuevo',
+        nota TEXT,
+        revisado_por VARCHAR(20),
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      )
+    `);
     // Certificados del club (ver backend/lib/certificados.js).
     await pool.query(`
       CREATE TABLE IF NOT EXISTS certificados (
@@ -1016,6 +1037,9 @@ const createSchema = async () => {
     await pool.query(`ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS ramas_asignadas JSONB DEFAULT '[]'::jsonb`);
     await pool.query('ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS nivel_entrenador TEXT');
     await pool.query('ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS grupo_familiar TEXT');
+    await pool.query('ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS intentos_fallidos INTEGER NOT NULL DEFAULT 0');
+    await pool.query('ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS ultimo_fallo_clave TIMESTAMPTZ');
+    await pool.query('ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS bloqueado_hasta TIMESTAMPTZ');
     await pool.query(`ALTER TABLE jugadores ADD COLUMN IF NOT EXISTS cuotas_por_mes JSONB DEFAULT '{}'::jsonb`);
     // Rama en una sola forma (mayúsculas); ver server.js.
     await pool.query('UPDATE jugadores SET rama = UPPER(TRIM(rama)) WHERE rama IS NOT NULL AND rama <> UPPER(TRIM(rama))');

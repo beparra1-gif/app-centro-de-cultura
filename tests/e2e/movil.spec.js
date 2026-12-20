@@ -107,7 +107,7 @@ const paso = async (nombre, fn) => {
 
 const tocarNav = (page, texto) => page.locator('.nav-item', { hasText: texto }).first().tap();
 const irPanel = async (page, destino) => {
-  await tocarNav(page, 'Panel');
+  await tocarNav(page, 'Inicio');
   await page.locator('.pn-item', { hasText: destino }).first().tap();
 };
 
@@ -178,8 +178,8 @@ test('super admin en teléfono', async ({ page }) => {
     });
   }
   await paso('respaldos', async () => { await irPanel(page, 'Respaldos'); await capturar(page, 'sa', 'respaldos', errores); });
-  const destinos = await (async () => { await tocarNav(page, 'Panel'); return page.locator('.pn-item strong').allInnerTexts(); })();
-  for (const d of destinos.filter((x) => !['Tesorería', 'Usuarios y Cuentas', 'Respaldos'].includes(x))) {
+  const destinos = await (async () => { await tocarNav(page, 'Inicio'); return page.locator('.pn-item strong').allInnerTexts(); })();
+  for (const d of destinos.filter((x) => !['Tesorería', 'Usuarios y cuentas', 'Respaldos'].includes(x))) {
     await paso(`panel ${d}`, async () => { await irPanel(page, d); await capturar(page, 'sa', `panel-${d}`, errores); });
   }
   expect(informe.length).toBeGreaterThan(10);

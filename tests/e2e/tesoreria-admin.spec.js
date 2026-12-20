@@ -4,7 +4,7 @@
 // se registran por separado (antes, el pago manual del hijo se guardaba
 // como "Mensualidad Socio" y saldaba la cuota de la madre).
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, elegirFiltro } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const HIJO2 = { rut: '99700012-K', nombres: 'E2E HijoDos' };
@@ -60,7 +60,7 @@ test('en el celular la lista se lee sin desplazamiento horizontal', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await irATesoreria(page);
   await page.getByLabel('Buscar en Tesorería').fill('e2e');
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await elegirFiltro(page, 'Estado', 'Todas');
   await expect(filaFamilia(page)).toBeVisible();
   const anchoExtra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(anchoExtra).toBeLessThanOrEqual(1);

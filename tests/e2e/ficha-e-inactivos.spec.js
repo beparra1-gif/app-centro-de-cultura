@@ -2,7 +2,7 @@
 // tarifa de pupilo de socio aunque la ficha no esté vinculada a una cuenta;
 // y los inactivos desaparecen de Tesorería e informes.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, MESES_VENCIDOS, pesosCL } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, MESES_VENCIDOS, pesosCL, elegirFiltro } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const dv = (cuerpo) => {
@@ -72,32 +72,34 @@ test('un deportista inactivo desaparece de Por cobrar y de Informes (y sigue en 
   await pool.query("UPDATE jugadores SET estado = 'INACTIVO' WHERE rut_jugador = $1", [SUELTO.rut]);
   await irA(page, 'Tesorería');
   await page.getByLabel('Buscar en Tesorería').fill('E2E Suelto');
-  await page.getByRole('button', { name: 'Todas', exact: true }).click();
+  await elegirFiltro(page, 'Estado', 'Todas');
   await expect(page.locator('article.tc-fila', { hasText: 'E2E Suelto' })).toHaveCount(0);
   await page.getByRole('tab', { name: /Informes/ }).click();
   await page.getByLabel('Estado').selectOption('todos');
   await page.getByLabel('Buscar en el informe').fill('E2E Suelto');
   await expect(page.locator('.id-tabla tr', { hasText: 'E2E Suelto' })).toHaveCount(0);
-  await page.getByRole('button', { name: /Volver/ }).first().click();
+  await page.locator('.nav-item', { hasText: 'Inicio' }).click();
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E Suelto');
   // Por defecto se listan los activos; el inactivo está en su filtro, para reactivarlo.
   await expect(page.getByRole('button', { name: /E2E Suelto/i })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Inactivos / baja' }).click();
+  await elegirFiltro(page, 'Estado', 'Inactivos / baja');
   await expect(page.getByRole('button', { name: /E2E Suelto/i })).toBeVisible();
   await expect(page.locator('.tc-perfil', { hasText: 'INACTIVO' }).first()).toBeVisible();
   void JUGADORES;
 });
 
-test('vincular apoderados: sugerencia por teléfono de emergencia y vínculo con un clic', async ({ page }) => {
+test('vincular apoderados: sin sugerencias automáticas, se elige la cuenta a mano', async ({ page }) => {
   await pool.query("UPDATE jugadores SET estado = 'ACTIVO', num_emergencia = '+56900000000', nombre_emergencia = 'E2E Apoderado Prueba' WHERE rut_jugador = $1", [SUELTO.rut]);
   await irA(page, 'Usuarios y Cuentas');
   await page.getByRole('button', { name: /Vincular apoderados/ }).click();
   await page.getByLabel('Buscar deportista sin apoderado').fill('E2E Suelto');
-  const fila = page.locator('.va-fila', { hasText: 'E2E Suelto' });
-  const sugerencia = fila.locator('.va-sugerencia').filter({ has: page.locator('strong', { hasText: /^E2E Apoderado Prueba$/i }) });
-  await expect(sugerencia).toContainText('contacto de emergencia');
-  await sugerencia.getByRole('button', { name: /Vincular/ }).click();
+  const fila = page.locator('.va-fila', { hasText: /E2E Suelto/i });
+  await expect(fila.locator('.va-sugerencia')).toHaveCount(0);
+  const selector = fila.getByLabel(/Cuenta del apoderado de/i);
+  const valor = await selector.locator('option', { hasText: CUENTAS.apoderado.rut }).getAttribute('value');
+  await selector.selectOption(valor);
+  await fila.getByRole('button', { name: 'Vincular' }).click();
   await expect(page.getByText(/quedó vinculado a E2E Apoderado Prueba/i)).toBeVisible({ timeout: 10000 });
   const { rows: [j] } = await pool.query('SELECT rut_apoderado FROM jugadores WHERE rut_jugador = $1', [SUELTO.rut]);
   expect(j.rut_apoderado).toBe(CUENTAS.apoderado.rut);

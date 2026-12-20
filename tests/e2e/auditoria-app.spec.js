@@ -66,10 +66,10 @@ test('super admin: menú, panel y secciones de gestión', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await auditar(page, 'super_admin', 'inicio', problemas);
   await recorrerNav(page, 'super_admin', problemas);
-  await page.locator('.nav-item', { hasText: 'Panel' }).first().click();
+  await page.locator('.nav-item', { hasText: 'Inicio' }).first().click();
   const destinos = await page.locator('.pn-item strong').allInnerTexts();
   for (const destino of destinos) {
-    await page.locator('.nav-item', { hasText: 'Panel' }).first().click();
+    await page.locator('.nav-item', { hasText: 'Inicio' }).first().click();
     await page.locator('.pn-item', { hasText: destino }).first().click();
     await auditar(page, 'super_admin', `panel: ${destino}`, problemas);
     if (destino === 'Tesorería') {

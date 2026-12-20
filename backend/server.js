@@ -132,6 +132,9 @@ const puedeGestionarTorneos = async (actor) => {
 const esNuestroClubServidor = (nombre) => /cultura\s*f[ií]sica|\bccf\b/i.test(String(nombre || ''));
 const rateLimit = require('express-rate-limit');
 // Acceso al torneo por club + RUT y pronósticos (rutas más abajo).
+// Límites por IP: las pruebas E2E salen todas de la misma IP (y fallan a
+// propósito); LIMITE_IP_PRUEBAS los sube solo fuera de producción (.claude/launch.json).
+const limiteIp = (n) => (process.env.NODE_ENV !== 'production' && Number(process.env.LIMITE_IP_PRUEBAS)) || n;
 const accesoTorneoRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 15,
@@ -160,6 +163,7 @@ const {
   resolverPermisosDeActor,
 } = require('./security/auth');
 const { normalizarRol, ROLES_BASE } = require('./security/accessControl');
+const { esDuenoSistema, esRolPrivilegiado, revisarEdicionCuenta, revisarCreacionCuenta } = require('./security/duenos');
 const { enviarCorreo, correoDisponible, enmascararCorreo, esCorreoReal } = require('./lib/correo');
 const { planificarImportacion, parsearGidsPlanilla } = require('./lib/importarPagosPlanilla');
 const { planificarImportacionJugadores } = require('./lib/importarJugadoresPlanilla');
@@ -1004,6 +1008,21 @@ app.use(cors({
 // bajaba ~765 KB sin comprimir (pagos 412 KB, jugadores 143 KB) y se repetía
 // en el poll de 20 s. Con gzip el JSON queda en ~10-15% del tamaño.
 app.use(compression());
+app.disable('x-powered-by');
+// Muchas rutas responden 500 con err.message (nombres de tablas/columnas,
+// detalles de PostgreSQL). En producción el detalle queda solo en el log.
+if (process.env.NODE_ENV === 'production') {
+  app.use((req, res, next) => {
+    const jsonOriginal = res.json.bind(res);
+    res.json = (cuerpo) => {
+      if (res.statusCode >= 500 && cuerpo && typeof cuerpo === 'object' && !Array.isArray(cuerpo)) {
+        return jsonOriginal({ ...cuerpo, error: 'Ocurrió un error en el servidor. Intenta de nuevo.', detail: undefined });
+      }
+      return jsonOriginal(cuerpo);
+    };
+    next();
+  });
+}
 
 // 15mb: /api/pagos* acepta comprobantes de pago como base64 en el body JSON
 // (PagoForm.jsx no comprime ni limita el archivo antes de enviarlo).
@@ -2019,6 +2038,10 @@ const ensureCuentasExtendedColumns = async () => {
     // Cuentas de una misma familia (ej. ambos padres): ven y pagan a los
     // pupilos de la otra y Tesorería las muestra en una sola fila.
     `ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS grupo_familiar TEXT`,
+    // Bloqueo por cuenta tras 3 claves incorrectas (ver registrarFalloClave).
+    `ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS intentos_fallidos INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS ultimo_fallo_clave TIMESTAMPTZ`,
+    `ALTER TABLE cuentas ADD COLUMN IF NOT EXISTS bloqueado_hasta TIMESTAMPTZ`,
   ];
 
   for (const statement of ddl) {
@@ -3886,6 +3909,11 @@ const CONOCENOS_POR_DEFECTO = {
   redes: {},
   fotos: [],
   secciones: [],
+  portada: '',
+  mostrar_donaciones: true,
+  hitos: [],
+  campeonatos: [],
+  profesores: [],
 };
 const textoCorto = (v, max) => String(v ?? '').trim().slice(0, max);
 const urlSegura = (v) => {
@@ -3906,6 +3934,23 @@ const limpiarConocenos = (d = {}) => ({
     .map((f) => ({ url: urlSegura(f?.url), titulo: textoCorto(f?.titulo, 120) })).filter((f) => f.url),
   secciones: (Array.isArray(d.secciones) ? d.secciones : []).slice(0, 12)
     .map((x) => ({ titulo: textoCorto(x?.titulo, 80), texto: textoCorto(x?.texto, 4000) })).filter((x) => x.titulo && x.texto),
+  portada: urlSegura(d.portada),
+  // Apartado "Donaciones y auspicios": lo prende o apaga el admin o el super admin.
+  mostrar_donaciones: d.mostrar_donaciones !== false,
+  hitos: (Array.isArray(d.hitos) ? d.hitos : []).slice(0, 30)
+    .map((x) => ({ anio: textoCorto(x?.anio, 12), texto: textoCorto(x?.texto, 300) })).filter((x) => x.texto),
+  campeonatos: (Array.isArray(d.campeonatos) ? d.campeonatos : []).slice(0, 40)
+    .map((x) => ({ nombre: textoCorto(x?.nombre, 120), anio: textoCorto(x?.anio, 12), resultado: textoCorto(x?.resultado, 80) })).filter((x) => x.nombre),
+  // Profesores elegidos por el super admin desde el staff (solo nombre corto, foto y categorías).
+  profesores: (Array.isArray(d.profesores) ? d.profesores : []).slice(0, 40)
+    .map((x) => ({
+      id: Number(x?.id) || null,
+      nombre: textoCorto(x?.nombre, 120),
+      foto: urlSegura(x?.foto),
+      nivel: textoCorto(x?.nivel, 60),
+      categorias: (Array.isArray(x?.categorias) ? x.categorias : []).slice(0, 20).map((c) => textoCorto(c, 30)).filter(Boolean),
+      ramas: (Array.isArray(x?.ramas) ? x.ramas : []).slice(0, 5).map((r) => textoCorto(r, 30)).filter(Boolean),
+    })).filter((x) => x.nombre),
 });
 
 app.get('/api/conocenos', async (_req, res) => {
@@ -3932,6 +3977,193 @@ app.put('/api/conocenos', authenticate, requireRole('super_admin'), async (req, 
   } catch (err) {
     console.error('[PUT /api/conocenos]', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/conocenos/donaciones', authenticate, requireRole('admin', 'super_admin'), async (req, res) => {
+  try {
+    await asegurarTablaConfiguracion();
+    const fila = (await pool.query("SELECT valor FROM configuracion_sistema WHERE clave = 'conocenos'")).rows[0];
+    const valor = limpiarConocenos({ ...(fila ? fila.valor : CONOCENOS_POR_DEFECTO), mostrar_donaciones: req.body?.mostrar === true });
+    await pool.query(
+      `INSERT INTO configuracion_sistema (clave, valor, actualizado_por, updated_at) VALUES ('conocenos', $1, $2, NOW())
+       ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_por = EXCLUDED.actualizado_por, updated_at = NOW()`,
+      [JSON.stringify(valor), req.actor?.rut || null]
+    );
+    res.json(valor);
+  } catch (err) {
+    console.error('[PUT /api/conocenos/donaciones]', err);
+    res.status(500).json({ error: 'No se pudo guardar.' });
+  }
+});
+
+// ==========================================
+// DONACIONES Y AUSPICIOS (formulario público de Conócenos)
+// ==========================================
+// El comprobante queda en la misma fila (BYTEA) y solo lo descarga quien
+// gestiona: no pasa por /api/logo-assets, que sirve archivos sin sesión.
+let aportesTablaLista = null;
+const asegurarTablaAportes = () => {
+  if (!aportesTablaLista) {
+    aportesTablaLista = pool.query(`
+      CREATE TABLE IF NOT EXISTS aportes (
+        id SERIAL PRIMARY KEY,
+        tipo VARCHAR(12) NOT NULL,
+        nombre VARCHAR(120) NOT NULL,
+        empresa VARCHAR(120),
+        correo VARCHAR(120),
+        telefono VARCHAR(30),
+        monto INTEGER,
+        descripcion TEXT,
+        anonimo BOOLEAN NOT NULL DEFAULT FALSE,
+        comprobante BYTEA,
+        comprobante_mime VARCHAR(40),
+        estado VARCHAR(12) NOT NULL DEFAULT 'nuevo',
+        nota TEXT,
+        revisado_por VARCHAR(20),
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      )
+    `).catch((err) => { aportesTablaLista = null; throw err; });
+  }
+  return aportesTablaLista;
+};
+const aporteRateLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, limit: limiteIp(8), standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Recibimos varios formularios desde esta conexión. Intenta de nuevo en un rato.' },
+});
+const uploadComprobanteAporte = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (_req, file, cb) => {
+    if (![...MIMES_RASTER, 'application/pdf'].includes(file.mimetype)) {
+      cb(new Error('Formato no permitido. Usa una imagen (PNG, JPG, WEBP) o un PDF.'));
+      return;
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+const textoAporte = (v, max) => String(v ?? '').trim().slice(0, max);
+const CARGOS_GESTION_APORTES = ['presidente', 'presidenta', 'secretario', 'secretaria'];
+// Quién gestiona: admin, super admin, y quien tenga cargo de presidente/a o secretario/a.
+const requireGestorAportes = async (req, res, next) => {
+  try {
+    const rol = String(req.actor?.rol || '').toLowerCase();
+    if (['admin', 'super_admin', 'superadmin'].includes(rol)) return next();
+    const fila = (await pool.query('SELECT cargo_directiva FROM cuentas WHERE id = $1', [req.actor?.id])).rows[0];
+    if (CARGOS_GESTION_APORTES.includes(String(fila?.cargo_directiva || '').toLowerCase())) return next();
+    return res.status(403).json({ error: 'No tienes acceso a donaciones y auspicios.' });
+  } catch (err) {
+    console.error('[aportes] permiso', err);
+    return res.status(500).json({ error: 'No se pudo verificar el acceso.' });
+  }
+};
+
+app.post('/api/aportes', aporteRateLimiter, (req, res, next) => {
+  uploadComprobanteAporte.single('comprobante')(req, res, (err) => (err ? res.status(400).json({ error: err.message }) : next()));
+}, async (req, res) => {
+  try {
+    await asegurarTablaAportes();
+    const b = req.body || {};
+    const tipo = b.tipo === 'auspicio' ? 'auspicio' : 'donacion';
+    const nombre = textoAporte(b.nombre, 120);
+    const correo = textoAporte(b.correo, 120);
+    const telefono = textoAporte(b.telefono, 30);
+    const empresa = textoAporte(b.empresa, 120);
+    const descripcion = textoAporte(b.descripcion, 2000);
+    const monto = Math.min(1e9, Number(String(b.monto || '').replace(/\D/g, '')) || 0);
+    if (!nombre) return res.status(400).json({ error: 'Escribe tu nombre.' });
+    if (!correo && !telefono) return res.status(400).json({ error: 'Deja un correo o un teléfono para contactarte.' });
+    if (correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) return res.status(400).json({ error: 'El correo no es válido.' });
+    if (b.acepta !== 'true') return res.status(400).json({ error: 'Debes aceptar las condiciones.' });
+    if (tipo === 'auspicio' && !descripcion) return res.status(400).json({ error: 'Cuéntanos qué te gustaría auspiciar.' });
+    const anonimo = tipo === 'donacion' && b.anonimo === 'true';
+    const { rows: [fila] } = await pool.query(
+      `INSERT INTO aportes (tipo, nombre, empresa, correo, telefono, monto, descripcion, anonimo, comprobante, comprobante_mime)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [tipo, nombre, empresa || null, correo || null, telefono || null, monto || null, descripcion || null, anonimo,
+        req.file?.buffer || null, req.file?.mimetype || null]
+    );
+    const destinatarios = await pool.query(
+      `SELECT rut FROM cuentas WHERE COALESCE(LOWER(estado), 'activo') = 'activo'
+         AND (LOWER(rol) IN ('admin', 'super_admin', 'superadmin') OR LOWER(COALESCE(cargo_directiva, '')) = ANY($1))`,
+      [CARGOS_GESTION_APORTES]
+    );
+    const quien = empresa ? `${nombre} (${empresa})` : nombre;
+    const titulo = tipo === 'auspicio' ? 'Nuevo interesado en auspiciar' : 'Nueva donación informada';
+    const cuerpo = tipo === 'auspicio'
+      ? `${quien} quiere auspiciar al club. Revisa los datos en Donaciones y auspicios.`
+      : `${quien}${anonimo ? ' (pide que sea anónima)' : ''} informó una donación${monto ? ` de $${monto.toLocaleString('es-CL')}` : ''}${req.file ? ' con comprobante' : ''}.`;
+    await Promise.all(destinatarios.rows.map((d) => crearNotificacionApp({
+      rut: d.rut, tipo: 'aporte', titulo, cuerpo, referenciaTipo: 'aporte', referenciaId: fila.id,
+    })));
+    res.status(201).json({ ok: true });
+  } catch (err) {
+    console.error('[POST /api/aportes]', err);
+    res.status(500).json({ error: 'No se pudo enviar el formulario. Intenta de nuevo.' });
+  }
+});
+
+// Público: nombres para agradecer en Conócenos (solo confirmados y no anónimos).
+app.get('/api/aportes/agradecimientos', async (_req, res) => {
+  try {
+    await asegurarTablaAportes();
+    const { rows } = await pool.query(
+      `SELECT tipo, COALESCE(NULLIF(empresa, ''), nombre) AS nombre FROM aportes
+        WHERE estado = 'confirmado' AND anonimo = FALSE ORDER BY created_at DESC LIMIT 60`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('[GET /api/aportes/agradecimientos]', err);
+    res.json([]);
+  }
+});
+
+app.get('/api/aportes', authenticate, requireGestorAportes, async (_req, res) => {
+  try {
+    await asegurarTablaAportes();
+    const { rows } = await pool.query(
+      `SELECT id, tipo, nombre, empresa, correo, telefono, monto, descripcion, anonimo, estado, nota, created_at,
+              (comprobante IS NOT NULL) AS tiene_comprobante
+         FROM aportes ORDER BY created_at DESC LIMIT 500`
+    );
+    res.json(rows);
+  } catch (err) {
+    console.error('[GET /api/aportes]', err);
+    res.status(500).json({ error: 'No se pudieron cargar las donaciones y auspicios.' });
+  }
+});
+
+app.get('/api/aportes/:id/comprobante', authenticate, requireGestorAportes, async (req, res) => {
+  try {
+    await asegurarTablaAportes();
+    const fila = (await pool.query('SELECT comprobante, comprobante_mime FROM aportes WHERE id = $1', [Number(req.params.id) || 0])).rows[0];
+    if (!fila?.comprobante) return res.status(404).json({ error: 'Sin comprobante.' });
+    res.set('Content-Type', fila.comprobante_mime || 'application/octet-stream');
+    res.set('Cache-Control', 'private, no-store');
+    res.send(fila.comprobante);
+  } catch (err) {
+    console.error('[GET /api/aportes/:id/comprobante]', err);
+    res.status(500).json({ error: 'No se pudo abrir el comprobante.' });
+  }
+});
+
+app.put('/api/aportes/:id', authenticate, requireGestorAportes, async (req, res) => {
+  try {
+    await asegurarTablaAportes();
+    const estado = ['nuevo', 'confirmado', 'descartado'].includes(req.body?.estado) ? req.body.estado : null;
+    if (!estado) return res.status(400).json({ error: 'Estado no válido.' });
+    // Al confirmar se puede corregir el monto con lo que realmente llegó a la cuenta.
+    const monto = req.body?.monto === undefined ? null : Math.max(0, Math.round(Number(req.body.monto) || 0));
+    const { rowCount } = await pool.query(
+      `UPDATE aportes SET estado = $1, monto = COALESCE($2, monto), revisado_por = $3, updated_at = NOW() WHERE id = $4`,
+      [estado, monto, req.actor?.rut || null, Number(req.params.id) || 0]
+    );
+    if (!rowCount) return res.status(404).json({ error: 'No encontrado.' });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('[PUT /api/aportes/:id]', err);
+    res.status(500).json({ error: 'No se pudo guardar.' });
   }
 });
 
@@ -4329,7 +4561,7 @@ app.post('/api/admin/sync-sheets/webhook-flush', async (req, res) => {
 // logins CORRECTOS seguidos también agotaban el cupo.
 const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: limiteIp(10),
   skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
@@ -4348,6 +4580,53 @@ const changePasswordRateLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.' },
 });
+
+// Bloqueo POR CUENTA (el limitador de arriba es por IP y no frena a quien
+// cambia de red): 3 claves incorrectas seguidas bloquean la cuenta 15
+// minutos. Los fallos más viejos que la ventana no cuentan. "Olvidé mi
+// contraseña" (código) y un login correcto lo reinician.
+const MAX_INTENTOS_CLAVE = 3;
+const MINUTOS_BLOQUEO_CLAVE = 15;
+const minutosBloqueoRestantes = async (idCuenta) => {
+  const fila = (await pool.query(
+    `SELECT CEIL(EXTRACT(EPOCH FROM (bloqueado_hasta - NOW())) / 60)::int AS min FROM cuentas WHERE id = $1 AND bloqueado_hasta > NOW()`,
+    [idCuenta]
+  )).rows[0];
+  return fila ? Math.max(1, fila.min) : 0;
+};
+const registrarFalloClave = async (idCuenta) => {
+  const fila = (await pool.query(
+    `UPDATE cuentas SET
+       intentos_fallidos = CASE WHEN ultimo_fallo_clave IS NULL OR ultimo_fallo_clave < NOW() - make_interval(mins => $2)
+                                THEN 1 ELSE intentos_fallidos + 1 END,
+       ultimo_fallo_clave = NOW()
+     WHERE id = $1 RETURNING intentos_fallidos`,
+    [idCuenta, MINUTOS_BLOQUEO_CLAVE]
+  )).rows[0];
+  const intentos = fila?.intentos_fallidos || 0;
+  if (intentos >= MAX_INTENTOS_CLAVE) {
+    await pool.query(
+      `UPDATE cuentas SET bloqueado_hasta = NOW() + make_interval(mins => $2), intentos_fallidos = 0, ultimo_fallo_clave = NULL WHERE id = $1`,
+      [idCuenta, MINUTOS_BLOQUEO_CLAVE]
+    );
+    return { bloqueada: true, restantes: 0 };
+  }
+  return { bloqueada: false, restantes: MAX_INTENTOS_CLAVE - intentos };
+};
+const reiniciarFallosClave = (idCuenta) => pool.query(
+  `UPDATE cuentas SET intentos_fallidos = 0, ultimo_fallo_clave = NULL, bloqueado_hasta = NULL
+   WHERE id = $1 AND (intentos_fallidos > 0 OR bloqueado_hasta IS NOT NULL)`,
+  [idCuenta]
+);
+const mensajeBloqueo = (min) => `Por seguridad tu cuenta quedó bloqueada tras ${MAX_INTENTOS_CLAVE} intentos fallidos. Inténtalo en ${min} minuto${min === 1 ? '' : 's'} o usa "¿Primera vez u olvidaste tu contraseña?".`;
+const respuestaFalloClave = async (res, idCuenta) => {
+  const { bloqueada, restantes } = await registrarFalloClave(idCuenta);
+  if (bloqueada) return res.status(429).json({ error: mensajeBloqueo(MINUTOS_BLOQUEO_CLAVE), code: 'CUENTA_BLOQUEADA' });
+  return res.status(401).json({
+    error: `Credenciales inválidas. Te queda${restantes === 1 ? '' : 'n'} ${restantes} intento${restantes === 1 ? '' : 's'} antes del bloqueo.`,
+    intentos_restantes: restantes,
+  });
+};
 
 app.post('/api/auth/login', authRateLimiter, async (req, res) => {
   const { rut, password } = req.body;
@@ -4393,10 +4672,12 @@ app.post('/api/auth/login', authRateLimiter, async (req, res) => {
       cuentaFinal = await obtenerCuentaPorRutNormalizado(rutNormalizado);
     }
 
+    const minBloqueo = await minutosBloqueoRestantes(cuentaFinal.id);
+    if (minBloqueo) return res.status(429).json({ error: mensajeBloqueo(minBloqueo), code: 'CUENTA_BLOQUEADA' });
+
     const { valid, needsRehash } = await verifyPassword(password, cuentaFinal.password);
-    if (!valid) {
-      return res.status(401).json({ error: 'Credenciales inválidas' });
-    }
+    if (!valid) return respuestaFalloClave(res, cuentaFinal.id);
+    await reiniciarFallosClave(cuentaFinal.id);
 
     // Con correo real cargado, la clave inicial "12345" o una clave marcada
     // para cambio (forzar_clave: reseteada por un admin o expuesta en la
@@ -4443,6 +4724,8 @@ app.post('/api/auth/login', authRateLimiter, async (req, res) => {
         rol: rolSistema,
         perfil_principal: cuentaFinal.perfil_principal || rolSistema,
         forzar_clave: Boolean(cuentaFinal.forzar_clave),
+        // La app muestra el selector de perfil y Permisos solo a las cuentas dueñas.
+        es_dueno_sistema: esDuenoSistema(cuentaFinal.rut),
         foto_perfil_url: cuentaFinal.foto_perfil_url || null,
         requiere_foto_perfil: Boolean(cuentaFinal.requiere_foto_perfil),
         // Pasos obligatorios del primer ingreso (aviso de datos y correo).
@@ -4629,7 +4912,7 @@ app.post('/api/auth/canjear-codigo', authRateLimiter, async (req, res) => {
     }
 
     await pool.query(
-      'UPDATE cuentas SET password = $1, forzar_clave = false, updated_at = NOW() WHERE id = $2',
+      'UPDATE cuentas SET password = $1, forzar_clave = false, intentos_fallidos = 0, ultimo_fallo_clave = NULL, bloqueado_hasta = NULL, updated_at = NOW() WHERE id = $2',
       [await hashPassword(nuevaClave), cuenta.id]
     );
     await pool.query("UPDATE codigos_acceso SET usado_en = NOW() WHERE cuenta_id = $1 AND proposito = 'acceso' AND usado_en IS NULL", [cuenta.id]);
@@ -4863,6 +5146,11 @@ app.post('/api/admin/cuentas/:id/codigo-activacion', authenticate, requireModule
       [idCuenta]
     )).rows[0];
     if (!cuenta) return res.status(404).json({ error: 'Cuenta no encontrada.' });
+    // Con el código se crea una clave nueva: para una cuenta admin ajena equivale a tomarla.
+    const objetivoRol = (await pool.query('SELECT rol FROM cuentas WHERE id = $1', [idCuenta])).rows[0]?.rol;
+    if (esRolPrivilegiado(objetivoRol) && !esDuenoSistema(req.actor) && String(req.actor.id) !== String(idCuenta)) {
+      return res.status(403).json({ error: 'Solo las cuentas dueñas del sistema generan códigos para administradores.' });
+    }
     const { codigo, expiraEn } = await crearCodigo({
       cuentaId: idCuenta,
       proposito: 'acceso',
@@ -4922,15 +5210,17 @@ app.post('/api/auth/change-password', changePasswordRateLimiter, async (req, res
       [rutNormalizado]
     );
 
+    // Mismo mensaje exista o no el RUT: antes el 404 servía para saber qué RUT tienen cuenta.
     if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Cuenta no encontrada.' });
+      return res.status(401).json({ error: 'La contraseña actual no coincide.' });
     }
 
     const cuenta = result.rows[0];
+    const minBloqueo = await minutosBloqueoRestantes(cuenta.id);
+    if (minBloqueo) return res.status(429).json({ error: mensajeBloqueo(minBloqueo), code: 'CUENTA_BLOQUEADA' });
     const { valid } = await verifyPassword(currentPassword, cuenta.password);
-    if (!valid) {
-      return res.status(401).json({ error: 'La contraseña actual no coincide.' });
-    }
+    if (!valid) return respuestaFalloClave(res, cuenta.id);
+    await reiniciarFallosClave(cuenta.id);
 
     const nuevaClaveHash = await hashPassword(nuevaClave);
     await pool.query(
@@ -5540,6 +5830,8 @@ app.post('/api/cuentas', authenticate, requireModule('admin_dashboard'), async (
   if (!correo || !rut) {
     return res.status(400).json({ error: 'correo y rut son obligatorios' });
   }
+  const revisionDuenos = revisarCreacionCuenta({ actor: req.actor, body: req.body });
+  if (revisionDuenos.error) return res.status(403).json({ error: revisionDuenos.error });
 
   if (!validarRutChileno(rut)) {
     return res.status(400).json({ error: 'RUT chileno inválido' });
@@ -5640,6 +5932,18 @@ app.put(
   stripFieldsUnlessModule(CAMPOS_CUENTA_SOLO_ADMIN, 'admin_dashboard'),
   // Las categorías del staff además requieren el permiso Gestión de Staff.
   stripFieldsUnlessModule(['categorias_asignadas', 'ramas_asignadas', 'nivel_entrenador'], 'gestion_staff'),
+  // Tipo de cuenta, permisos y cuentas admin ajenas: solo las cuentas dueñas (security/duenos.js).
+  async (req, res, next) => {
+    if (esDuenoSistema(req.actor)) return next();
+    try {
+      const objetivo = (await pool.query('SELECT id, rol, perfil_principal, permisos_override FROM cuentas WHERE id = $1', [req.params.id])).rows[0];
+      const { error } = revisarEdicionCuenta({ actor: req.actor, objetivo, body: req.body });
+      return error ? res.status(403).json({ error }) : next();
+    } catch (err) {
+      console.error('[PUT /api/cuentas/:id] revisión de dueños', err);
+      return res.status(500).json({ error: 'No se pudo validar el cambio.' });
+    }
+  },
   async (req, res) => {
   const {
     correo,
@@ -5908,6 +6212,10 @@ app.delete('/api/cuentas/:id', authenticate, requireRole('super_admin'), async (
     if (rolCuenta === 'super_admin') {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'No se puede borrar una cuenta super admin.' });
+    }
+    if (rolCuenta === 'admin' && !esDuenoSistema(actor)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Solo las cuentas dueñas del sistema pueden borrar administradores.' });
     }
 
     const rutCuentaNormalizado = normalizarRut(cuenta.rut || '');
@@ -6780,7 +7088,7 @@ app.post('/api/solicitudes-baja/:id/resolver', authenticate, requireModule('admi
   const client = await pool.connect();
   let previo = null;
   let actual = null;
-  let fila = null;
+  let fila;
   try {
     await client.query('BEGIN');
     fila = (await client.query('SELECT * FROM solicitudes_baja_jugador WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
@@ -8139,6 +8447,7 @@ app.get('/api/admin/cuentas-perfil-mismatch', authenticate, requireModule('admin
 // POST: aplica la reconciliación automática (ver GET de arriba) -- deja
 // intactas las que necesitan revisión manual (accion: 'revisar_a_mano').
 app.post('/api/admin/cuentas-perfil-mismatch/reconciliar', authenticate, requireModule('admin_dashboard'), async (req, res) => {
+  if (!esDuenoSistema(req.actor)) return res.status(403).json({ error: 'Solo las cuentas dueñas del sistema pueden cambiar tipos de cuenta.' });
   try {
     const pendientes = await pool.query(`
       SELECT id, rol, perfil_principal
@@ -12601,7 +12910,13 @@ app.post('/api/torneos/:id/acceso', accesoTorneoRateLimiter, async (req, res) =>
     if (superAdmin) {
       const clave = String(req.body?.clave || '');
       if (!clave) return res.status(403).json({ error: 'Ingresa tu contraseña de la app del club.', code: 'REQUIERE_CLAVE' });
-      if (!(await verifyPassword(clave, superAdmin.password)).valid) return res.status(403).json({ error: 'Contraseña incorrecta.', code: 'REQUIERE_CLAVE' });
+      const minBloqueo = await minutosBloqueoRestantes(superAdmin.id);
+      if (minBloqueo) return res.status(429).json({ error: mensajeBloqueo(minBloqueo), code: 'CUENTA_BLOQUEADA' });
+      if (!(await verifyPassword(clave, superAdmin.password)).valid) {
+        const { bloqueada, restantes } = await registrarFalloClave(superAdmin.id);
+        return res.status(bloqueada ? 429 : 403).json({ error: bloqueada ? mensajeBloqueo(MINUTOS_BLOQUEO_CLAVE) : `Contraseña incorrecta. Te quedan ${restantes} intento(s).`, code: bloqueada ? 'CUENTA_BLOQUEADA' : 'REQUIERE_CLAVE' });
+      }
+      await reiniciarFallosClave(superAdmin.id);
       const comoStaff = await participacionesSuperAdmin(req.params.id, rut, club);
       if (comoStaff.length === 0) return res.status(404).json({ error: 'Ese club no está en el torneo.' });
       return res.json({ token: firmarTokenTorneo(req.params.id, rut, club), nombre: 'Super admin', participaciones: comoStaff });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
-import { construirXlsx, listadoCuentas, listadoDeportistas } from './exportarDeportistas';
+import { construirXlsx, filtrarParaExportar, listadoCuentas, listadoDeportistas } from './exportarDeportistas';
 
 describe('listadoDeportistas', () => {
   it('ordena por categoría y rama, y cruza el apoderado por RUT o correo', () => {
@@ -42,5 +42,25 @@ describe('construirXlsx', () => {
     expect(hoja).toContain('>Nombre<');
     expect(hoja).toContain('Ñuñoa &amp; &lt;Cía&gt;');
     expect(hoja).toContain('<autoFilter ref="A1:B2"/>');
+  });
+});
+
+describe('filtrarParaExportar', () => {
+  const jugadores = [
+    { rut_jugador: '1', rama: 'MASCULINA', categoria: 'SUB-13', estado: 'ACTIVO' },
+    { rut_jugador: '2', rama: 'FEMENINA', categoria: 'SUB-15', estado: 'ACTIVO' },
+    { rut_jugador: '3', rama: 'FEMENINA', categoria: 'SUB-15', estado: 'INACTIVO' },
+  ];
+  const cuentas = [
+    { rut: 'a', rol: 'apoderado', estado: 'activo' },
+    { rut: 'b', rol: 'socio', perfil_principal: 'socio', estado: 'activo' },
+  ];
+  it('deportistas por estado, rama (sin importar mayúsculas) y categoría', () => {
+    const r = filtrarParaExportar({ que: 'deportistas', jugadores, estado: 'activos', rama: 'femenina', categorias: ['SUB-15'] });
+    expect(r.map((j) => j.rut_jugador)).toEqual(['2']);
+    expect(filtrarParaExportar({ que: 'deportistas', jugadores, estado: 'inactivos' })).toHaveLength(1);
+  });
+  it('cuentas por perfil', () => {
+    expect(filtrarParaExportar({ que: 'cuentas', cuentas, perfil: 'socio' }).map((c) => c.rut)).toEqual(['b']);
   });
 });

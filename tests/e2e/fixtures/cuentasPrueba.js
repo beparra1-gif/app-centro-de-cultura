@@ -119,7 +119,7 @@ export const crearDatosPrueba = async (pool) => {
 // Login real por la UI; devuelve ms hasta ver el menú inferior.
 export const iniciarSesion = async (page, rut) => {
   await page.goto('/');
-  await page.getByText('Ingreso Usuarios CCF').click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await page.getByPlaceholder('RUT').fill(rut);
   await page.getByPlaceholder('Contraseña').fill(PASSWORD_PRUEBA);
   const t0 = Date.now();
@@ -130,7 +130,7 @@ export const iniciarSesion = async (page, rut) => {
   await expect(page.locator('.nav-item').first()).toBeVisible();
   const ms = Date.now() - t0;
   // Todos entran al Muro; las pruebas de admin parten desde su Panel como antes.
-  const panel = page.locator('.nav-item', { hasText: /^(Panel|Admin)$/ });
+  const panel = page.locator('.nav-item', { hasText: /^(Panel|Admin|Inicio)$/ });
   if (await panel.count()) await panel.first().click();
   return ms;
 };
@@ -170,4 +170,10 @@ export const abrirMiCuenta = async (page) => {
 export const abrirCertificados = async (page) => {
   await page.locator('.nav-item', { hasText: 'Mi Cuenta' }).click();
   await page.getByRole('button', { name: /^Certificados/ }).click();
+};
+
+// BarraFiltros: abre el botón del tipo de filtro ("Estado: Con deuda") y elige una opción.
+export const elegirFiltro = async (page, tipo, opcion) => {
+  await page.getByRole('button', { name: new RegExp(`^${tipo}:`) }).first().click();
+  await page.getByRole('menuitemradio', { name: opcion, exact: true }).click();
 };

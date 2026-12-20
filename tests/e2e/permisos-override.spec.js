@@ -85,6 +85,6 @@ test('si un admin cambia el perfil con la sesión abierta, se pide volver a ingr
   await iniciarSesion(page, CUENTAS.apoderado.rut);
   await pool.query("UPDATE cuentas SET rol = 'staff', perfil_principal = 'staff' WHERE rut = $1", [CUENTAS.apoderado.rut]);
   await expect(page.getByText(/Tu perfil fue actualizado/)).toBeVisible({ timeout: 35000 });
-  await expect(page.getByText('Ingreso Usuarios CCF')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
   await pool.query("UPDATE cuentas SET rol = 'apoderado', perfil_principal = 'apoderado' WHERE rut = $1", [CUENTAS.apoderado.rut]);
 });

@@ -24,6 +24,8 @@ import ApiStatusBanner from './components/ApiStatusBanner';
 import ToastContainer from './components/ToastContainer';
 import ConfirmDialog from './components/ConfirmDialog';
 import CitacionesPendientesModal from './components/CitacionesPendientesModal';
+import NavegacionAdmin from './components/NavegacionAdmin';
+import { seccionesVisibles, seccionActiva } from './utils/seccionesAdmin';
 import GestionDeportistasStaff from './components/GestionDeportistasStaff';
 import { showToast } from './utils/toast';
 import { confirmAction } from './utils/confirmDialog';
@@ -321,6 +323,11 @@ function App() {
   // Pantalla actual para los reportes de error (Panel → Errores recientes).
   useEffect(() => {
     setPantallaParaErrores(pantallaActiva === 'admin_dashboard' ? `admin/${vistaAdmin}` : pantallaActiva);
+  }, [pantallaActiva, vistaAdmin]);
+  // Al cambiar de pantalla o de sección, la nueva parte desde arriba (antes
+  // quedaba con el scroll de la anterior y se abría a media página).
+  useEffect(() => {
+    document.querySelector('.ios-main')?.scrollTo?.({ top: 0 });
   }, [pantallaActiva, vistaAdmin]);
   const [logAuditoria, setLogAuditoria] = useState([]);
   const [jugadoresVisitaAdmin, setJugadoresVisitaAdmin] = useState([]);
@@ -1597,6 +1604,9 @@ function App() {
         ? { pantalla: 'admin_dashboard', vistaAdmin: 'certificados' }
         : { pantalla: 'perfil' };
     }
+    if (tipo === 'aporte') {
+      return puedeVerPantalla('admin_dashboard') ? { pantalla: 'admin_dashboard', vistaAdmin: 'aportes' } : null;
+    }
     if (tipo === 'beca') {
       return puedeVerPantalla('validacion_pagos')
         ? { pantalla: 'admin_dashboard', vistaAdmin: 'becas' }
@@ -1732,7 +1742,10 @@ function App() {
       case 'torneos': return "Torneos y Tabla de Posiciones";
       case 'kiosco': return "Kiosco POS";
       case 'cancha_entrenamientos': return "Cancha y Entrenamientos";
-      case 'admin_dashboard': return "Administración";
+      case 'admin_dashboard':
+        // Sin Panel propio (staff) se entra por el botón Citaciones/Resultados.
+        if (puedeVerPantalla('admin_dashboard')) return "Administración";
+        return puedeVerPantalla('citaciones') ? "Citaciones" : "Resultados";
       default: return "Club Cultura Física";
     }
   };
@@ -1878,7 +1891,8 @@ function App() {
       }
       const rutIngresado = String(rutInput || '').trim().toLowerCase();
       const passIngresada = String(passInput || '').trim();
-      const cuentaDemo = (cuentasDemo || []).find((cuenta) => {
+      // Solo en `npm run dev`: en el build de producción la lista (con claves) no debe ir en el JS público.
+      const cuentaDemo = (import.meta.env.DEV ? cuentasDemo : []).find((cuenta) => {
         const rutDemo = String(cuenta?.rut || '').trim().toLowerCase();
         const correoDemo = String(cuenta?.correo || '').trim().toLowerCase();
         const passDemo = String(cuenta?.password || '').trim();
@@ -3316,6 +3330,15 @@ function App() {
     // Staff solo tiene "Mi Cuenta" si es apoderado de algún deportista.
     .filter((modulo) => !(modulo === 'perfil' && rolUsuario === 'staff' && pupilosFamilia.length === 0))
     .filter((modulo) => puedeVerPantalla(modulo));
+  const gruposNavAdmin = esRolAdminUnificado ? seccionesVisibles({ esSuperAdmin: rolUsuario === 'super_admin', puedeVer: puedeVerPantalla }) : [];
+  const irASeccionAdmin = (item) => {
+    if (item.vista) {
+      setVistaAdmin(item.vista);
+      cambiarPantallaConLoader('admin_dashboard');
+    } else {
+      cambiarPantallaConLoader(item.pantalla);
+    }
+  };
   const LOCAL_PREVIEW_LABEL = 'MODO LOCAL · CAMBIOS INMEDIATOS';
   const mostrarApartadoLocal = (() => {
     if (typeof window === 'undefined') return false;
@@ -3402,7 +3425,7 @@ function App() {
 
   return (
     <Suspense fallback={<SkeletonLoaderPanel />}>
-    <div className="ios-app-container" data-theme={temaOscuro ? 'dark' : 'light'}>
+    <div className={`ios-app-container ${!rolUsuario && vistaPublica === 'inicio' && !mostrarFormularioLogin ? 'modo-bienvenida' : ''} ${!rolUsuario && vistaPublica === 'conocenos' ? 'modo-conocenos' : ''} ${!rolUsuario && vistaPublica === 'inicio' && mostrarFormularioLogin ? 'modo-login' : ''}`} data-theme={temaOscuro ? 'dark' : 'light'}>
       {isOnboarding && (
         <OnboardingModal
           onboardingProgress={onboardingProgress}
@@ -3450,7 +3473,6 @@ function App() {
             ? (
               <div className="home-header-brand">
                 <img src="/logos/Club-frase.png" alt="Club Centro de Cultura Física" className="home-header-club-mark" />
-                <span className="home-header-subtitle">Viña Del Mar</span>
               </div>
             )
             : (
@@ -3722,6 +3744,7 @@ function App() {
                 comunicacionesPublicas={comunicacionesPublicas}
                 ingresarATorneo={ingresarATorneo}
                 onTemaTorneo={setTemaPortada}
+                onIrVistaPublica={setVistaPublica}
               />
             )}
             {/* Los accesos rápidos (Mi Cuenta, Pupilos, Academia) se quitaron: repetían
@@ -3908,6 +3931,7 @@ function App() {
                 usuarioAutenticado={usuarioAutenticado}
                 vistaAdmin={vistaAdmin}
                 setVistaAdmin={setVistaAdmin}
+                seccionesAdmin={seccionesVisibles({ esSuperAdmin: rolUsuario === 'super_admin', puedeVer: puedeVerPantalla })}
                 generarAlertas={generarAlertas}
                 pagosPendientesAdmin={pagosPendientesAdmin}
                 setPagosPendientesAdmin={setPagosPendientesAdmin}
@@ -3970,7 +3994,7 @@ function App() {
 
       {/* NAVEGACIÓN GLASSMORPHISM */}
       {!modoSimpleActivo && (
-      <nav className="ios-bottom-nav">
+      <nav className={`ios-bottom-nav ${esRolAdminUnificado ? 'nav-admin' : ''}`} aria-label="Navegación principal">
         {!rolUsuario ? (
           <>
             <button type="button" className={`nav-item ${vistaPublica === 'inicio' ? 'active' : ''}`} onClick={() => setVistaPublica('inicio')}><Home size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Inicio</span></button>
@@ -3984,6 +4008,8 @@ function App() {
           </>
         ) : rolUsuario === 'mesa' ? (
           <div className="nav-item active" style={{width: '100%'}}><Monitor size={26} color="var(--gris-secundario)" strokeWidth={1.5} /><span className="mt-5">Consola Transmisión</span></div>
+        ) : esRolAdminUnificado ? (
+          <NavegacionAdmin grupos={gruposNavAdmin} activa={seccionActiva(pantallaActiva, vistaAdmin)} onIr={irASeccionAdmin} />
         ) : modulosNavegacionVisibles.length > 0 || ((puedeVerPantalla('citaciones') || puedeVerPantalla('resultados')) && !puedeVerPantalla('admin_dashboard')) ? (
           <>
             {modulosNavegacionVisibles.map((modulo) => {

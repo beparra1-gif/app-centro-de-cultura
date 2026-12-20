@@ -1695,6 +1695,26 @@ export const conocenosAPI = {
   update: async (datos) => handleResponse(await apiFetch(`${API_BASE_URL}/conocenos`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
   })),
+  agradecimientos: async () => handleResponse(await apiFetch(`${API_BASE_URL}/aportes/agradecimientos`)),
+  // Admin o super admin: mostrar u ocultar "Donaciones y auspicios".
+  mostrarDonaciones: async (mostrar) => handleResponse(await apiFetch(`${API_BASE_URL}/conocenos/donaciones`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mostrar: Boolean(mostrar) }),
+  })),
+};
+
+// Donaciones y auspicios: el formulario es público; la lista, de admin/presidencia/secretaría.
+export const aportesAPI = {
+  enviar: async (formData) => handleResponse(await apiFetch(`${API_BASE_URL}/aportes`, { method: 'POST', body: formData })),
+  listar: async () => handleResponse(await apiFetch(`${API_BASE_URL}/aportes`)),
+  cambiarEstado: async (id, datos) => handleResponse(await apiFetch(`${API_BASE_URL}/aportes/${id}`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+  })),
+  // Con sesión: se baja como blob para abrirlo sin exponer una URL pública.
+  comprobante: async (id) => {
+    const r = await apiFetch(`${API_BASE_URL}/aportes/${id}/comprobante`);
+    if (!r.ok) throw new Error('No se pudo abrir el comprobante.');
+    return r.blob();
+  },
 };
 
 export const torneosAPI = {

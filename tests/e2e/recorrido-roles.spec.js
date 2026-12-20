@@ -26,6 +26,7 @@ const ES_403_ESPERADO = (status) => status === 403;
 
 for (const [rol, cuenta] of Object.entries(CUENTAS)) {
   test(`recorrido ${rol}`, async ({ page }, testInfo) => {
+    test.setTimeout(180000); // el menú del admin recorre ~25 secciones
     const errores = [];
     const fallidas = [];
     const lentas = [];
@@ -43,11 +44,11 @@ for (const [rol, cuenta] of Object.entries(CUENTAS)) {
 
     const msLogin = await iniciarSesion(page, cuenta.rut);
     await page.waitForTimeout(1500);
-    const secciones = (await page.locator('.nav-item').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
+    const secciones = (await page.locator('.nav-item:visible').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
     const tiempos = {};
     for (const nombre of secciones) {
       const t0 = Date.now();
-      await page.locator('.nav-item', { hasText: nombre }).first().click();
+      await page.locator('.nav-item:visible', { hasText: nombre }).first().click();
       await page.waitForLoadState('domcontentloaded');
       await page.waitForTimeout(1200);
       tiempos[nombre] = Date.now() - t0 - 1200;

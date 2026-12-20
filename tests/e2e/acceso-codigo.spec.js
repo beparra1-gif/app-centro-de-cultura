@@ -37,7 +37,7 @@ const ultimoCodigoPara = async (correo, desde) => {
 
 const abrirIngreso = async (page) => {
   await page.goto('/');
-  await page.getByText('Ingreso Usuarios CCF').click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
 };
 
 test('olvidé mi contraseña: código al correo y nueva clave', async ({ page, request }) => {

@@ -16,7 +16,7 @@ test.afterAll(async () => { await limpiarDatosPrueba(pool); await pool.end(); })
 
 const entrarConClave = async (page, rut, password) => {
   await page.goto('/');
-  await page.getByText('Ingreso Usuarios CCF').click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await page.getByPlaceholder('RUT').fill(rut);
   await page.getByPlaceholder('Contraseña').fill(password);
   await page.getByRole('button', { name: /ingres|entrar|acceder/i }).click();
@@ -49,7 +49,7 @@ test('"No acepto" cierra la sesión', async ({ page }) => {
   await pool.query('UPDATE cuentas SET consentimiento_version = NULL WHERE rut = $1', [CUENTAS.socio.rut]);
   await entrarConClave(page, CUENTAS.socio.rut, PASSWORD_PRUEBA);
   await avisoDialogo(page).getByRole('button', { name: /No acepto/ }).click();
-  await expect(page.getByText('Ingreso Usuarios CCF')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeVisible();
 });
 
 test('cuenta sin correo: lo registra y verifica con un código', async ({ page }) => {
@@ -108,7 +108,7 @@ test('código de activación del club: admin lo genera y la cuenta sin correo lo
 
   // La persona usa "Tengo un código del club".
   await page.goto('/');
-  await page.getByText('Ingreso Usuarios CCF').click();
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await page.getByRole('button', { name: /Primera vez u olvidaste/ }).click();
   await page.getByRole('button', { name: 'Tengo un código del club' }).click();
   await page.getByPlaceholder('RUT').fill(CUENTAS.mesa.rut);

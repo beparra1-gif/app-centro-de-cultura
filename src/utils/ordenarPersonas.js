@@ -14,6 +14,11 @@ export const OPCIONES_ORDEN = [
   { id: 'categoria', label: 'Categoría', asc: 'Menor categoría primero', desc: 'Mayor categoría primero', dirInicial: 'asc' },
 ];
 
+// Orden como opciones de un solo menú (BarraFiltros): "deuda:desc" → "Deuda · Mayor deuda primero".
+export const opcionesOrdenMenu = (ids) => OPCIONES_ORDEN.filter((o) => ids.includes(o.id)).flatMap((o) => (
+  [o.dirInicial, o.dirInicial === 'asc' ? 'desc' : 'asc'].map((dir) => ({ valor: `${o.id}:${dir}`, etiqueta: `${o.label} · ${o[dir]}` }))
+));
+
 const sinTildes = (t = '') => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
 const fechaISO = (v) => {
   const t = String(v || '').slice(0, 10);

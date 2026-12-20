@@ -11,7 +11,7 @@ export default function BotonVolverAdmin({ onVolver, label = 'Volver' }) {
     <button
       type="button"
       onClick={onVolver}
-      className="btn-secondary"
+      className="btn-secondary boton-volver-admin"
       style={{ width: 'auto', padding: '8px 14px', marginBottom: '14px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
     >
       <ChevronLeft size={15} /> {label}

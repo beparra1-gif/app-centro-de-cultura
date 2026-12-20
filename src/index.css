@@ -171,3 +171,16 @@ button, .btn, .badge {
   color: var(--azul-electrico);
   font-weight: 700;
 }
+/* Aviso de versión nueva (AvisoActualizacion.jsx), sobre la barra inferior. */
+.aviso-actualizacion {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  z-index: 10050; display: flex; align-items: center; gap: 12px;
+  padding: 10px 10px 10px 16px; border-radius: 999px;
+  background: var(--azul-marino); color: #fff; font-size: 14px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(11, 29, 58, 0.3); max-width: calc(100vw - 24px);
+}
+.aviso-actualizacion button {
+  border: 0; border-radius: 999px; padding: 8px 14px; min-height: 36px;
+  background: var(--azul-electrico); color: #fff; font: inherit; cursor: pointer;
+}

@@ -14,7 +14,6 @@ import {
   EyeOff,
   FileText,
   GraduationCap,
-  Filter,
   History,
   Image,
   Link2,
@@ -56,6 +55,8 @@ import ErroresAppPanel from './ErroresAppPanel';
 import FichaPersonaModal from './FichaPersonaModal';
 import UsuariosCuentasPanel from './UsuariosCuentasPanel';
 import { CertificadosAdmin } from './Certificados';
+import ExportarDatosPanel from './ExportarDatosPanel';
+import AportesPanel from './AportesPanel';
 import BotonVolverAdmin from './BotonVolverAdmin';
 import { detectarPagosMalClasificados } from '../utils/pagosMalClasificados';
 import { construirCuentasQuePagan, normalizarRutTesoreria } from '../utils/tesoreriaCuentas';
@@ -177,6 +178,7 @@ function SuperAdminPanel({
   utmHistorico,
   utmAnterior = {},
   onNavegarPantalla,
+  seccionesAdmin = [],
 }) {
   const enviarAlerta = () => { showToast({ message: 'Notificación enviada por App y Correo a los destinatarios.', type: 'success' }); };
   void enviarAlerta;
@@ -198,6 +200,8 @@ function SuperAdminPanel({
   const esStaff = rolActual === 'staff';
   const esAdmin = rolActual === 'admin';
   const esSuperAdmin = rolActual === 'super_admin';
+  // Tipo de cuenta y permisos: solo las cuentas dueñas (el servidor también lo exige).
+  const esDueno = Boolean(usuarioAutenticado?.es_dueno_sistema);
   const puedeGestionarCitacionesComoAdmin = esAdmin || esSuperAdmin;
   // Pago manual: admin, super admin y quien tenga Validación Pagos (tesorero).
   const puedePagoManual = esAdmin || esSuperAdmin || puedeValidarPagos;
@@ -1056,7 +1060,7 @@ function SuperAdminPanel({
   useEffect(() => {
     if (puedeAdminCompleto) return;
     const tabsPermitidas = [
-      'inicio', 'grupo_deportistas', 'grupo_publicaciones',
+      'inicio',
       puedeVerCitaciones && 'citaciones',
       puedeVerResultados && 'resultados',
     ].filter(Boolean);
@@ -1683,6 +1687,13 @@ function SuperAdminPanel({
       setCargandoPartidos(false);
     }
   };
+
+  // Salud y Resultados se abren desde el menú lateral, no solo desde Inicio: cargan al entrar.
+  useEffect(() => {
+    if (vistaAdmin === 'salud') generarAlertas?.();
+    if (vistaAdmin === 'resultados') void cargarPartidosAdmin();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vistaAdmin]);
 
   const resetFormResultado = () => {
     setFormResultado({
@@ -2738,105 +2749,78 @@ function SuperAdminPanel({
     }
   };
 
-  // Tarjeta-botón reusada por la grilla de inicio y las 3 grillas de grupo —
-  // antes esto era una fila de 12 pestañas horizontales que ya no entraba
-  // cómoda en pantalla. onClick decide a dónde navega (setVistaAdmin para
-  // pestañas internas del panel, onNavegarPantalla para pantallas hermanas
-  // como Jugador/Torneos/Cancha/Lista, que viven fuera de SuperAdminPanel).
-  const renderTarjetaAdmin = (key, Icono, label, onClick) => (
-    <button
-      key={key}
-      type="button"
-      onClick={onClick}
-      className="card"
-      style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px',
-        padding: '20px 12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--borde)', cursor: 'pointer',
-        background: 'white', textAlign: 'center', minHeight: '96px',
-      }}
-    >
-      <Icono size={24} color="var(--azul-electrico)" strokeWidth={1.6} />
-      <span style={{ fontSize: '12px', fontWeight: '700', color: 'var(--texto-principal)' }}>{label}</span>
-    </button>
-  );
-
   return (
     <div className="admin-container fade-in">
       {vistaAdmin === 'inicio' && (() => {
-        // Panel en una sola lista agrupada: cada destino a un toque, con una
-        // descripción y lo que tiene pendiente (antes: 7 cuadros sin datos y
-        // un segundo nivel de cuadros dentro de cada grupo).
+        // Inicio: primero lo que espera una acción, después todas las
+        // secciones con la misma agrupación del menú (NavegacionAdmin.jsx).
         const sinApoderadoActivos = jugadoresSinApoderado.filter(estaActivo).length;
-        const grupos = [
-          {
-            titulo: 'Dinero',
-            items: [
-              { key: 'tesoreria', Icon: CheckSquare, titulo: 'Tesorería', desc: 'Por cobrar, validar pagos, informes y becas', badge: totalPorValidar, badgeTxt: 'por validar', ver: puedeAdminCompleto, ir: () => setVistaAdmin('pagos') },
-            ],
-          },
-          {
-            titulo: 'Personas',
-            items: [
-              { key: 'usuarios', Icon: Users, titulo: 'Usuarios y Cuentas', desc: 'Fichas, cuentas, perfiles y vincular apoderados', badge: solicitudesPendientes || sinApoderadoActivos, badgeTxt: solicitudesPendientes ? 'por aprobar' : 'sin apoderado', ver: puedeAdminCompleto, ir: () => setVistaAdmin('usuarios') },
-              { key: 'certificados', Icon: FileText, titulo: 'Certificados', desc: 'Solicitudes de las familias, emisión con QR y firmas', badge: certificadosPendientes, badgeTxt: 'por emitir', ver: puedeAdminCompleto, ir: () => setVistaAdmin('certificados') },
-              { key: 'lista', Icon: Users, titulo: 'Pasar lista', desc: 'Asistencia a entrenamientos', ver: puedeAdminCompleto, ir: () => onNavegarPantalla?.('asistencia_staff') },
-              { key: 'citaciones', Icon: UserPlus, titulo: 'Citaciones', desc: 'Convocatorias a partidos y torneos', ver: puedeAdminCompleto || puedeVerCitaciones, ir: () => setVistaAdmin('citaciones') },
-              { key: 'jugador', Icon: UserPlus, titulo: 'Fichas deportivas', desc: 'Perfil, tarjeta y evaluaciones de cada deportista', ver: puedeAdminCompleto, ir: () => onNavegarPantalla?.('jugador') },
-              { key: 'invitados', Icon: Users, titulo: 'Invitados', desc: 'Visitas y deportistas de prueba', ver: puedeAdminCompleto, ir: () => setVistaAdmin('invitados') },
-            ],
-          },
-          {
-            titulo: 'Comunicación',
-            items: [
-              { key: 'publicar', Icon: Megaphone, titulo: 'Publicar en el Muro', desc: 'Avisos, noticias y encuestas', ver: puedeAdminCompleto, ir: () => setVistaAdmin('publicar') },
-            ],
-          },
-          {
-            titulo: 'Competencia',
-            items: [
-              { key: 'torneos', Icon: Trophy, titulo: 'Torneos', desc: 'Fixture, llaves y equipos', ver: puedeAdminCompleto, ir: () => onNavegarPantalla?.('torneos') },
-              { key: 'resultados', Icon: Trophy, titulo: 'Resultados', desc: 'Marcadores de partidos', ver: puedeAdminCompleto || puedeVerResultados, ir: () => { setVistaAdmin('resultados'); cargarPartidosAdmin(); } },
-              { key: 'cancha', Icon: Image, titulo: 'Cancha y horarios', desc: 'Arriendos y horarios de entrenamiento', ver: puedeAdminCompleto, ir: () => onNavegarPantalla?.('cancha_entrenamientos') },
-            ],
-          },
-          {
-            titulo: 'Sistema',
-            items: [
-              { key: 'resumen', Icon: Activity, titulo: 'Resumen del club', desc: 'Indicadores generales', ver: puedeAdminCompleto, ir: () => setVistaAdmin('dashboard') },
-              { key: 'reportes', Icon: FileText, titulo: 'Reportes de actividad', desc: 'Participación y uso de la app', ver: puedeAdminCompleto, ir: () => setVistaAdmin('reportes') },
-              { key: 'salud', Icon: Stethoscope, titulo: 'Salud', desc: 'Alertas médicas y fichas de salud', ver: puedeAdminCompleto, ir: () => { setVistaAdmin('salud'); generarAlertas(); } },
-              { key: 'ajustes', Icon: ShieldCheck, titulo: 'Permisos y ajustes', desc: 'Permisos por perfil y por usuario', ver: puedeAdminCompleto, ir: () => setVistaAdmin('permisos') },
-              { key: 'auditoria', Icon: History, titulo: 'Auditoría', desc: 'Historial de cambios', ver: puedeAdminCompleto, ir: () => setVistaAdmin('auditoria') },
-              { key: 'activos', Icon: Image, titulo: 'Logos e imágenes', desc: 'Activos visuales del club', ver: puedeAdminCompleto, ir: () => setVistaAdmin('activos') },
-              { key: 'errores', Icon: AlertTriangle, titulo: 'Errores recientes', desc: 'Lo que falló en el teléfono o computador de alguien', badge: erroresRecientes, badgeTxt: 'esta semana', ver: esAdmin || esSuperAdmin, ir: () => setVistaAdmin('errores') },
-              { key: 'conocenos', Icon: Image, titulo: 'Página Conócenos', desc: 'Historia, fotos, directorio y contacto de la página pública', ver: esSuperAdmin, ir: () => setVistaAdmin('conocenos') },
-              { key: 'respaldos', Icon: History, titulo: 'Respaldos', desc: 'Copias de seguridad y limpieza de copias antiguas', ver: esSuperAdmin, ir: () => setVistaAdmin('respaldos') },
-            ],
-          },
-        ].map((g) => ({ ...g, items: g.items.filter((i) => i.ver) })).filter((g) => g.items.length);
+        const ir = (item) => (item.vista ? setVistaAdmin(item.vista) : onNavegarPantalla?.(item.pantalla));
+        const pendientes = puedeAdminCompleto ? [
+          { clave: 'validar', n: totalPorValidar, txt: totalPorValidar === 1 ? 'pago por validar' : 'pagos por validar', Icon: CheckSquare, vista: 'pagos' },
+          { clave: 'altas', n: solicitudesPendientes, txt: solicitudesPendientes === 1 ? 'solicitud por aprobar' : 'solicitudes por aprobar', Icon: UserPlus, vista: 'usuarios' },
+          { clave: 'certificados', n: certificadosPendientes, txt: certificadosPendientes === 1 ? 'certificado por emitir' : 'certificados por emitir', Icon: FileText, vista: 'certificados' },
+          { clave: 'apoderado', n: sinApoderadoActivos, txt: 'deportistas sin apoderado', Icon: Users, vista: 'usuarios' },
+          { clave: 'errores', n: (esAdmin || esSuperAdmin) ? erroresRecientes : 0, txt: 'errores esta semana', Icon: AlertTriangle, vista: 'errores' },
+        ].filter((p) => p.n > 0) : [];
+        const badges = { pagos: totalPorValidar, usuarios: solicitudesPendientes, certificados: certificadosPendientes, errores: erroresRecientes };
+        const badgeTxt = { pagos: 'por validar', usuarios: 'por aprobar', certificados: 'por emitir', errores: 'esta semana' };
+        const grupos = seccionesAdmin
+          .filter((g) => g.titulo) // Inicio y Muro ya están siempre en el menú
+          .map((g) => ({ ...g, items: g.items.filter((i) => puedeAdminCompleto || i.vista) }))
+          .filter((g) => g.items.length);
         return (
           <div className="fade-in pn-panel">
-            {grupos.map((g) => (
-              <section key={g.titulo} className="pn-grupo" aria-label={g.titulo}>
-                <h3 className="pn-grupo-titulo">{g.titulo}</h3>
-                <div className="pn-items">
-                  {g.items.map(({ key, Icon, titulo, desc, badge, badgeTxt, ir }) => (
-                    <button key={key} type="button" className="pn-item" onClick={ir}>
-                      <span className="pn-icono" aria-hidden="true"><Icon size={20} /></span>
-                      <span className="pn-texto">
-                        <strong>{titulo}</strong>
-                        <small>{desc}</small>
-                      </span>
-                      {badge > 0 && <span className="pn-badge" title={`${badge} ${badgeTxt}`}>{badge}<small> {badgeTxt}</small></span>}
-                      <ChevronRight size={18} className="pn-flecha" aria-hidden="true" />
-                    </button>
-                  ))}
-                </div>
+            {puedeAdminCompleto && (
+              <section aria-labelledby="pn-pendientes-titulo">
+                <h2 id="pn-pendientes-titulo" className="pn-titulo">{pendientes.length ? 'Pendientes' : 'Todo al día'}</h2>
+                {pendientes.length > 0 ? (
+                  <div className="pn-pendientes">
+                    {pendientes.map(({ clave, n, txt, Icon, vista }) => (
+                      <button key={clave} type="button" className="pn-pendiente" onClick={() => setVistaAdmin(vista)}>
+                        <Icon size={18} aria-hidden="true" />
+                        <strong>{n}</strong>
+                        <span>{txt}</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : <p className="pn-al-dia">No hay pagos, solicitudes ni certificados esperando.</p>}
               </section>
-            ))}
+            )}
+            <div className="pn-grupos">
+              {grupos.map((g) => (
+                <section key={g.titulo} className="pn-grupo" aria-label={g.titulo} style={{ '--pn-color': g.color }}>
+                  <h3 className="pn-grupo-titulo">{g.titulo}</h3>
+                  <div className="pn-items">
+                    {g.items.map((item) => {
+                      const { Icon } = item;
+                      const badge = badges[item.vista] || 0;
+                      return (
+                        <button key={item.vista || item.pantalla} type="button" className="pn-item" onClick={() => ir(item)}>
+                          <span className="pn-icono" aria-hidden="true"><Icon size={18} strokeWidth={2.2} /></span>
+                          <span className="pn-texto">
+                            <strong>{item.titulo}</strong>
+                            <small>{item.desc}</small>
+                          </span>
+                          {badge > 0 && <span className="pn-badge" title={`${badge} ${badgeTxt[item.vista]}`} aria-label={`${badge} ${badgeTxt[item.vista]}`}>{badge}</span>}
+                          <ChevronRight size={18} className="pn-flecha" aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
           </div>
         );
       })()}
+
+      {vistaAdmin === 'exportar' && puedeAdminCompleto && (
+        <div className="fade-in">
+          <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
+          <ExportarDatosPanel jugadores={jugadoresAdminTodos || []} cuentas={cuentasAdminTodas || []} categorias={categoriasUnicas} />
+        </div>
+      )}
 
       {vistaAdmin === 'errores' && (esAdmin || esSuperAdmin) && (
         <div className="fade-in">
@@ -2845,10 +2829,17 @@ function SuperAdminPanel({
         </div>
       )}
 
-      {vistaAdmin === 'conocenos' && esSuperAdmin && (
+      {vistaAdmin === 'aportes' && (esAdmin || esSuperAdmin) && (
         <div className="fade-in">
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
-          <ConocenosEditor />
+          <AportesPanel />
+        </div>
+      )}
+
+      {vistaAdmin === 'conocenos' && (esAdmin || esSuperAdmin) && (
+        <div className="fade-in">
+          <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
+          <ConocenosEditor soloDonaciones={!esSuperAdmin} />
         </div>
       )}
 
@@ -2856,42 +2847,6 @@ function SuperAdminPanel({
         <div className="fade-in">
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
           <RespaldosPanel />
-        </div>
-      )}
-
-      {vistaAdmin === 'grupo_deportistas' && (
-        <div className="fade-in">
-          <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '10px' }}>
-            {puedeAdminCompleto && renderTarjetaAdmin('gd-lista', Users, 'Lista', () => onNavegarPantalla?.('asistencia_staff'))}
-            {puedeAdminCompleto && renderTarjetaAdmin('gd-jugador', UserPlus, 'Jugador', () => onNavegarPantalla?.('jugador'))}
-            {(puedeAdminCompleto || puedeVerCitaciones) && renderTarjetaAdmin('gd-citaciones', UserPlus, 'Citaciones', () => setVistaAdmin('citaciones'))}
-            {puedeAdminCompleto && renderTarjetaAdmin('gd-invitados', Users, 'Invitados', () => setVistaAdmin('invitados'))}
-          </div>
-        </div>
-      )}
-
-      {vistaAdmin === 'grupo_sistema' && (
-        <div className="fade-in">
-          <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '10px' }}>
-            {renderTarjetaAdmin('gs-auditoria', History, 'Auditoría', () => setVistaAdmin('auditoria'))}
-            {renderTarjetaAdmin('gs-reportes', FileText, 'Reportes', () => setVistaAdmin('reportes'))}
-            {renderTarjetaAdmin('gs-salud', Stethoscope, 'Salud', () => { setVistaAdmin('salud'); generarAlertas(); })}
-            {renderTarjetaAdmin('gs-ajustes', Filter, 'Ajustes', () => setVistaAdmin('permisos'))}
-            {renderTarjetaAdmin('gs-activos', Image, 'Activos', () => setVistaAdmin('activos'))}
-          </div>
-        </div>
-      )}
-
-      {vistaAdmin === 'grupo_publicaciones' && (
-        <div className="fade-in">
-          <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '10px' }}>
-            {puedeAdminCompleto && renderTarjetaAdmin('gp-cancha', Image, 'Cancha', () => onNavegarPantalla?.('cancha_entrenamientos'))}
-            {puedeAdminCompleto && renderTarjetaAdmin('gp-torneo', Trophy, 'Torneo', () => onNavegarPantalla?.('torneos'))}
-            {(puedeAdminCompleto || puedeVerResultados) && renderTarjetaAdmin('gp-resultados', Trophy, 'Resultados', () => { setVistaAdmin('resultados'); cargarPartidosAdmin(); })}
-          </div>
         </div>
       )}
 
@@ -2935,6 +2890,7 @@ function SuperAdminPanel({
         puedeGestionarStaff={puedeGestionarStaff}
         esAdmin={esAdmin}
         esSuperAdmin={esSuperAdmin}
+        esDueno={esDueno}
         jugadoresAdmin={jugadoresAdmin}
         jugadoresAdminTodos={jugadoresAdminTodos}
         cuentasAdmin={cuentasAdmin}
@@ -2982,7 +2938,7 @@ function SuperAdminPanel({
                       value={perfilBaseParaSelector(nuevaCuenta.rol || nuevaCuenta.perfil_principal)}
                       onChange={(e) => actualizarNuevaCuenta(construirCambioPerfilUnico(e.target.value, esSocioApoderadoStacked(nuevaCuenta.rol)))}
                     >
-                      {PERFIL_UNICO_OPTIONS.map((opt) => <option key={`perfil-new-${opt.value}`} value={opt.value}>{opt.label}</option>)}
+                      {PERFIL_UNICO_OPTIONS.filter((opt) => esDueno || !['admin', 'super_admin'].includes(opt.value)).map((opt) => <option key={`perfil-new-${opt.value}`} value={opt.value}>{opt.label}</option>)}
                     </select>
                   </div>
                   {perfilBaseParaSelector(nuevaCuenta.rol || nuevaCuenta.perfil_principal) === 'socio' && (
@@ -3235,9 +3191,10 @@ function SuperAdminPanel({
                 <div className="form-group"><label>Día de pago acordado</label><input type="number" min="1" max="31" className="form-input" value={cuentaAdminEdit.dia_pago_acordado || ''} onChange={(e) => setCuentaAdminEdit((p) => ({ ...p, dia_pago_acordado: e.target.value }))} /></div>
                 <div className="form-group"><label>Foto de perfil (URL)</label><input className="form-input" value={cuentaAdminEdit.foto_perfil_url || ''} onChange={(e) => setCuentaAdminEdit((p) => ({ ...p, foto_perfil_url: e.target.value }))} /></div>
                 <div className="form-group">
-                  <label>Perfil</label>
+                  <label>Perfil{!esDueno && ' (solo cuentas dueñas)'}</label>
                   <select
                     className="form-input"
+                    disabled={!esDueno}
                     value={perfilBaseParaSelector(cuentaAdminEdit.rol || cuentaAdminEdit.perfil_principal)}
                     onChange={(e) => actualizarCuentaAdminEdit(construirCambioPerfilUnico(e.target.value, esSocioApoderadoStacked(cuentaAdminEdit.rol)))}
                   >
@@ -6019,6 +5976,11 @@ function SuperAdminPanel({
         <div className="fade-in card">
           <BotonVolverAdmin onVolver={() => setVistaAdmin('usuarios')} label="Volver a Usuarios y Cuentas" />
           <h4 className="form-subtitle">Permisos por usuario</h4>
+          {!esDueno ? (
+            <p role="status" style={{ fontSize: '14px', color: 'var(--texto-secundario)' }}>
+              Solo las cuentas dueñas del sistema pueden cambiar permisos y tipos de cuenta.
+            </p>
+          ) : (<>
           <p style={{ marginTop: 0, marginBottom: '10px', fontSize: '12px', color: 'var(--texto-secundario)' }}>
             Aquí puedes administrar permisos por usuario con la misma lógica del panel de configuración del header.
           </p>
@@ -6041,6 +6003,7 @@ function SuperAdminPanel({
             onProbarPush={() => {}}
             onCerrarConfiguracion={() => setVistaAdmin('usuarios')}
           />
+          </>)}
         </div>
       )}
 

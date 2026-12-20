@@ -62,7 +62,7 @@ test('apoderado informa pago de Ene+Feb con comprobante', async ({ page }, testI
 
 test('admin aprueba los comprobantes en Tesorería', async ({ page }, testInfo) => {
   await iniciarSesion(page, CUENTAS.admin.rut);
-  await page.locator('.nav-item', { hasText: 'Admin' }).click();
+  await page.locator('.nav-item', { hasText: 'Inicio' }).click();
   await page.getByText('Tesorería', { exact: true }).first().click();
   // Los comprobantes por revisar viven en la pestaña "Validar pagos" (con contador).
   await page.getByRole('tab', { name: /Validar pagos/ }).click();

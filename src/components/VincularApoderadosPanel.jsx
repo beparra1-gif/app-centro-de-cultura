@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react';
-import { Check, Link2, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
-import { confirmAction } from '../utils/confirmDialog';
-import { sugerirApoderados } from '../utils/sugerirApoderados';
+import { estaVinculado } from '../utils/sugerirApoderados';
 import AgruparHermanos from './AgruparHermanos';
 
 // Usuarios y Cuentas → "Vincular apoderados": deportistas sin cuenta de
-// apoderado vinculada, con las cuentas más probables y el motivo. Se vincula
-// de a uno o todas las sugerencias seguras de una vez (con confirmación).
+// apoderado vinculada; el admin elige la cuenta a mano (las sugerencias
+// automáticas de familiares se quitaron por confusas).
 
 const PASO = 25;
 const nombreCuenta = (c) => `${c.nombres || ''} ${c.apellido_paterno || ''}`.trim() || c.correo || c.rut || 'Sin nombre';
@@ -20,11 +19,13 @@ export default function VincularApoderadosPanel({ jugadores = [], cuentas = [], 
   const [vinculados, setVinculados] = useState(() => new Set());
   const [elegida, setElegida] = useState({});
 
-  const filas = useMemo(() => sugerirApoderados({ jugadores, cuentas }), [jugadores, cuentas]);
+  const filas = useMemo(() => jugadores
+    .filter((j) => !estaVinculado(j, cuentas))
+    .map((jugador) => ({ jugador }))
+    .sort((a, b) => `${a.jugador.apellido_paterno} ${a.jugador.nombres}`.localeCompare(`${b.jugador.apellido_paterno} ${b.jugador.nombres}`, 'es')), [jugadores, cuentas]);
   const pendientes = filas.filter((f) => !vinculados.has(f.jugador.rut_jugador));
   const q = texto.trim().toLowerCase();
   const visibles = pendientes.filter((f) => !q || `${f.jugador.nombres} ${f.jugador.apellido_paterno} ${f.jugador.rut_jugador}`.toLowerCase().includes(q));
-  const seguras = pendientes.filter((f) => f.segura);
   const opciones = useMemo(() => cuentas
     .filter((c) => !['jugador', 'mesa', 'visita'].includes(String(c.rol || '').toLowerCase()))
     .sort((a, b) => nombreCuenta(a).localeCompare(nombreCuenta(b), 'es')), [cuentas]);
@@ -50,15 +51,6 @@ export default function VincularApoderadosPanel({ jugadores = [], cuentas = [], 
     }
   };
 
-  const vincularSeguras = async () => {
-    const confirmado = await confirmAction({
-      title: `Vincular ${seguras.length} deportistas`,
-      message: `Se vinculará cada deportista con su sugerencia segura (mismo teléfono o mismo contacto de emergencia). Podrás cambiarlo después desde su ficha.`,
-      confirmText: 'Vincular',
-    });
-    if (confirmado) await vincular(seguras.map((f) => ({ jugador: f.jugador, cuenta: f.sugerencias[0].cuenta })));
-  };
-
   return (
     <div className="fade-in">
       <AgruparHermanos jugadores={jugadores} cuentas={cuentas} onRecargar={onRecargar} onVerFicha={onVerFicha} />
@@ -66,13 +58,8 @@ export default function VincularApoderadosPanel({ jugadores = [], cuentas = [], 
       <div className="va-cabecera">
         <p>
           <b>{pendientes.length}</b> deportistas no tienen cuenta de apoderado vinculada: su familia no ve sus pagos y no reciben avisos.
-          Elige la cuenta correcta (las sugerencias explican por qué).
+          Elige la cuenta del apoderado y presiona Vincular.
         </p>
-        {seguras.length > 0 && (
-          <button type="button" className="btn-electric tc-btn" disabled={Boolean(guardando)} onClick={vincularSeguras}>
-            <Check size={14} /> Vincular {seguras.length === 1 ? '1 sugerencia segura' : `${seguras.length} sugerencias seguras`}
-          </button>
-        )}
       </div>
 
       <div className="tc-buscador">
@@ -92,24 +79,9 @@ export default function VincularApoderadosPanel({ jugadores = [], cuentas = [], 
                 <button type="button" className="fp-nombre-link" onClick={() => onVerFicha?.(j)}>{`${j.nombres || ''} ${j.apellido_paterno || ''} ${j.apellido_materno || ''}`.trim()}</button>
                 <span className="va-meta">{j.rut_jugador} · {[j.rama, j.categoria].filter(Boolean).join(' ')}{j.nombre_emergencia ? ` · emergencia: ${j.nombre_emergencia}` : ''}</span>
               </header>
-              {f.sugerencias.length > 0 ? (
-                <div className="va-sugerencias">
-                  {f.sugerencias.map((s, i) => (
-                    <div key={s.cuenta.id || s.cuenta.rut} className={`va-sugerencia ${i === 0 && f.segura ? 'segura' : ''}`}>
-                      <div>
-                        <strong>{nombreCuenta(s.cuenta)}</strong>
-                        <small>{s.motivos.join(' · ')}</small>
-                      </div>
-                      <button type="button" className="tc-btn-pagar" disabled={Boolean(guardando)} onClick={() => vincular([{ jugador: j, cuenta: s.cuenta }])}>
-                        <Link2 size={13} /> {guardando === j.rut_jugador ? 'Guardando…' : 'Vincular'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              ) : <p className="fp-ayuda">Sin pistas automáticas: elige la cuenta a mano.</p>}
               <div className="va-manual">
-                <select className="form-input" aria-label={`Otra cuenta para ${j.nombres}`} value={elegida[j.rut_jugador] || ''} onChange={(e) => setElegida((p) => ({ ...p, [j.rut_jugador]: e.target.value }))}>
-                  <option value="">Otra cuenta…</option>
+                <select className="form-input" aria-label={`Cuenta del apoderado de ${j.nombres}`} value={elegida[j.rut_jugador] || ''} onChange={(e) => setElegida((p) => ({ ...p, [j.rut_jugador]: e.target.value }))}>
+                  <option value="">Elegir cuenta del apoderado…</option>
                   {opciones.map((c) => <option key={c.id || c.rut} value={c.rut}>{nombreCuenta(c)} · {c.rut}</option>)}
                 </select>
                 <button

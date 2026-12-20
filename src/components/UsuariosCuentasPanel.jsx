@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Eye, FileText, History, Link2, Lock, Megaphone, Pencil, Plus, Search, Settings, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { Eye, History, Link2, Lock, Megaphone, Pencil, Plus, Settings, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
@@ -9,15 +9,14 @@ import RevisionPadronPanel from './RevisionPadronPanel';
 import StaffCategoriasPanel from './StaffCategoriasPanel';
 import AvisoWhatsappLista from './AvisoWhatsappLista';
 import ImportarJugadoresPlanilla from './ImportarJugadoresPlanilla';
-import SelectorOrden from './SelectorOrden';
+import BarraFiltros from './BarraFiltros';
 import BotonVolverAdmin from './BotonVolverAdmin';
 import { cambioDeEstado, estaActivo } from '../utils/estadoActivo';
-import { descargarExcel, descargarPdf, listadoCuentas, listadoDeportistas } from '../utils/exportarDeportistas';
+import { listadoDeportistas } from '../utils/exportarDeportistas';
 import { hoyLocalISO } from '../utils/fechas';
 import { hermanosDe } from '../utils/hermanos';
-import { ordenarPersonas } from '../utils/ordenarPersonas';
+import { ordenarPersonas, opcionesOrdenMenu } from '../utils/ordenarPersonas';
 import usePreferenciaLocal, { esOrdenValido } from '../utils/usePreferenciaLocal';
-import FiltroCategorias from './FiltroCategorias';
 import { SolicitudesBajaAdmin, SolicitudesJugadorAdmin } from './SolicitudesJugador';
 import { coincideAlguna } from '../utils/texto';
 
@@ -32,6 +31,7 @@ export default function UsuariosCuentasPanel({
   visible,
   esAdmin,
   esSuperAdmin,
+  esDueno = false,
   puedeGestionarStaff = false,
   jugadoresAdmin,
   jugadoresAdminTodos,
@@ -276,7 +276,6 @@ export default function UsuariosCuentasPanel({
     });
   };
 
-  const [exportandoListado, setExportandoListado] = useState('');
   const [avisoWsp, setAvisoWsp] = useState(null);
   // Un destinatario por teléfono de apoderado (hermanos juntos); sin cuenta
   // de apoderado o con la cuenta inactiva no se incluye.
@@ -292,32 +291,6 @@ export default function UsuariosCuentasPanel({
     });
     return [...porTelefono.values()];
   };
-  const ETIQUETA_FILTRO_ESTADO = { activos: 'Solo activos', inactivos: 'Solo inactivos / baja', todos: 'Activos e inactivos' };
-  const botonesExportar = ({ cantidad, archivo, armar, titulo, subtitulo }) => {
-    const exportar = async (formato) => {
-      setExportandoListado(formato);
-      try {
-        if (formato === 'excel') await descargarExcel(`${archivo}.xlsx`, armar(), titulo);
-        else await descargarPdf(`${archivo}.pdf`, armar(), titulo, subtitulo);
-      } catch (error) {
-        showToast({ message: `No se pudo exportar: ${error.message}`, type: 'error' });
-      } finally {
-        setExportandoListado('');
-      }
-    };
-    return (
-      <span className="uc-exportar" role="group" aria-label={`Exportar ${cantidad} en Excel o PDF`}>
-        <span className="uc-exportar-etiqueta"><FileText size={13} /> Exportar {cantidad}:</span>
-        <button type="button" className="btn-secondary tc-btn" disabled={!cantidad || Boolean(exportandoListado)} onClick={() => exportar('excel')}>
-          {exportandoListado === 'excel' ? 'Generando…' : 'Excel'}
-        </button>
-        <button type="button" className="btn-secondary tc-btn" disabled={!cantidad || Boolean(exportandoListado)} onClick={() => exportar('pdf')}>
-          {exportandoListado === 'pdf' ? 'Generando…' : 'PDF'}
-        </button>
-      </span>
-    );
-  };
-
   const barraSeleccionUsuarios = (lista) => {
     if (!(esAdmin || esSuperAdmin) || lista.length === 0) return null;
     const elegidos = lista.filter((u) => seleccionUsuarios.has(u.id));
@@ -429,7 +402,7 @@ export default function UsuariosCuentasPanel({
                 <button type="button" className="uc-menu-fondo" aria-label="Cerrar menú" onClick={() => setMenuAccionesId(null)} />
                 <div className="uc-menu" role="menu" aria-label={`Configurar ${u.nombre}`} onKeyDown={(e) => { if (e.key === 'Escape') setMenuAccionesId(null); }}>
                   <strong className="uc-menu-titulo">{u.nombre}</strong>
-                  {u.tipo === 'cuenta' && (esAdmin || esSuperAdmin) && (
+                  {u.tipo === 'cuenta' && esDueno && (
                     <label style={{ fontSize: '12px', fontWeight: 800, color: 'var(--texto-secundario)', padding: '4px 10px' }}>
                       Perfil
                       <select
@@ -509,6 +482,11 @@ export default function UsuariosCuentasPanel({
     );
   };
 
+
+  // BarraFiltros: estado y orden se repiten en Deportistas y Cuentas.
+  const filtroEstado = { clave: 'estado', etiqueta: 'Estado', valor: filtroEstadoUsuarios, porDefecto: 'activos', opciones: [['activos', 'Activos'], ['inactivos', 'Inactivos / baja'], ['todos', 'Todos']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroEstadoUsuarios };
+  const filtroOrden = (ids) => ({ clave: 'orden', etiqueta: 'Orden', valor: `${ordenUsuarios.orden}:${ordenUsuarios.dir}`, porDefecto: 'apellido:asc', opciones: opcionesOrdenMenu(ids), onCambiar: (v) => { const [orden, dir] = v.split(':'); setOrdenUsuarios({ orden, dir }); } });
+
   return (
     <>
       {visible && (
@@ -550,40 +528,15 @@ export default function UsuariosCuentasPanel({
             </button>
             {/* Permisos individuales: antes solo en el engranaje (panel chico)
                 o escondidos en Sistema; ahora junto a las cuentas que afectan. */}
-            <button type="button" className="segment-btn" onClick={() => setVistaAdmin('permisos')}>
-              <ShieldCheck size={14} /> Permisos
-            </button>
+            {esDueno && (
+              <button type="button" className="segment-btn" onClick={() => setVistaAdmin('permisos')}>
+                <ShieldCheck size={14} /> Permisos
+              </button>
+            )}
           </div></div>
 
           {(esAdmin || esSuperAdmin) && <SolicitudesJugadorAdmin onAprobada={recargarUsuariosAdmin} />}
           {(esAdmin || esSuperAdmin) && <SolicitudesBajaAdmin onAprobada={recargarUsuariosAdmin} />}
-
-          {(vistaUsuarios === 'deportistas' || vistaUsuarios === 'cuentas') && (
-            <SelectorOrden
-              className="mb-10"
-              valor={ordenUsuarios}
-              onCambiar={setOrdenUsuarios}
-              opciones={vistaUsuarios === 'deportistas' ? ['apellido', 'nombre', 'nacimiento', 'edad', 'categoria'] : ['apellido', 'nombre', 'nacimiento', 'edad']}
-            />
-          )}
-          {(vistaUsuarios === 'deportistas' || vistaUsuarios === 'cuentas') && (
-            <div className="filter-chips mb-15" role="group" aria-label="Estado">
-              {[
-                ['activos', 'Activos'],
-                ['inactivos', 'Inactivos / baja'],
-                ['todos', 'Todos'],
-              ].map(([valor, etiqueta]) => (
-                <button key={valor} type="button" className={`filter-chip ${filtroEstadoUsuarios === valor ? 'active' : ''}`} onClick={() => setFiltroEstadoUsuarios(valor)}>
-                  {etiqueta} ({(() => {
-                    const base = (vistaUsuarios === 'deportistas' ? jugadoresAdminTodos : cuentasAdminTodas) || [];
-                    if (valor === 'todos') return base.length;
-                    const activos = base.filter(estaActivo).length;
-                    return valor === 'activos' ? activos : base.length - activos;
-                  })()})
-                </button>
-              ))}
-            </div>
-          )}
 
           {vistaUsuarios === 'deportistas' && (
             <>
@@ -594,46 +547,19 @@ export default function UsuariosCuentasPanel({
               </div>
 
               <div className="card">
-                <div className="grid-auto-220">
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label>Buscar</label>
-                    <div style={{ position: 'relative' }}>
-                      <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--texto-secundario)' }} />
-                      <input
-                        className="form-input"
-                        style={{ paddingLeft: '32px' }}
-                        placeholder="Nombre, RUT, rama o categoría"
-                        value={filtroUsuariosTexto}
-                        onChange={(e) => setFiltroUsuariosTexto(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label>Rama</label>
-                    <select className="form-input" value={filtroRamaJugadores} onChange={(e) => setFiltroRamaJugadores(e.target.value)}>
-                      <option value="todas">Todas</option>
-                      <option value="masculina">Masculina</option>
-                      <option value="femenina">Femenina</option>
-                      <option value="mixta">Mixta</option>
-                    </select>
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label>Categoría</label>
-                    <FiltroCategorias opciones={categoriasUnicas} valor={filtroCategoriaJugadores} onCambiar={setFiltroCategoriaJugadores} />
-                  </div>
-                </div>
+                <BarraFiltros
+                  busqueda={{ valor: filtroUsuariosTexto, onCambiar: setFiltroUsuariosTexto, placeholder: 'Nombre, RUT, rama o categoría', etiqueta: 'Buscar deportista' }}
+                  filtros={[
+                    filtroEstado,
+                    { clave: 'rama', etiqueta: 'Rama', valor: filtroRamaJugadores, porDefecto: 'todas', opciones: [['todas', 'Todas'], ['masculina', 'Masculina'], ['femenina', 'Femenina'], ['mixta', 'Mixta']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroRamaJugadores },
+                    { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroCategoriaJugadores, opciones: categoriasUnicas.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setFiltroCategoriaJugadores },
+                    { clave: 'apoderado', etiqueta: 'Apoderado', valor: filtroApoderadoJugadores, porDefecto: 'todos', opciones: [['todos', 'Todos'], ['sin', 'Sin apoderado'], ['con', 'Con apoderado']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroApoderadoJugadores },
+                    filtroOrden(['apellido', 'nombre', 'nacimiento', 'edad', 'categoria']),
+                  ]}
+                />
 
-                <div className="filter-chips" style={{ marginTop: '10px' }}>
-                  <button className={`filter-chip ${filtroApoderadoJugadores === 'todos' ? 'active' : ''}`} onClick={() => setFiltroApoderadoJugadores('todos')}>Todos ({jugadoresAdminTodos.length})</button>
-                  <button className={`filter-chip ${filtroApoderadoJugadores === 'sin' ? 'active' : ''}`} onClick={() => setFiltroApoderadoJugadores('sin')}>Sin apoderado ({jugadoresSinApoderado.length})</button>
-                  <button className={`filter-chip ${filtroApoderadoJugadores === 'con' ? 'active' : ''}`} onClick={() => setFiltroApoderadoJugadores('con')}>Con apoderado ({jugadoresAdminTodos.length - jugadoresSinApoderado.length})</button>
-                  {botonesExportar({
-                    cantidad: deportistasFiltrados.length,
-                    archivo: `deportistas-${[filtroRamaJugadores, ...filtroCategoriaJugadores, filtroEstadoUsuarios].filter((f) => f !== 'todas' && f !== 'todos').join('-')}-${hoyLocalISO()}`,
-                    armar: () => listadoDeportistas(deportistasFiltrados.map((u) => u.raw), cuentasAdminTodas || []),
-                    titulo: 'Deportistas y apoderados',
-                    subtitulo: [filtroRamaJugadores !== 'todas' && `Rama ${filtroRamaJugadores}`, filtroCategoriaJugadores.length > 0 && `Categoría ${filtroCategoriaJugadores.join(', ')}`, ETIQUETA_FILTRO_ESTADO[filtroEstadoUsuarios]].filter(Boolean).join(' · '),
-                  })}
+                <div className="filter-chips">
+                  <span className="uc-conteo">{deportistasFiltrados.length} {deportistasFiltrados.length === 1 ? 'deportista' : 'deportistas'}</span>
                   {(esAdmin || esSuperAdmin) && (
                     <button type="button" className="btn-secondary tc-btn" disabled={!deportistasFiltrados.length} onClick={() => setAvisoWsp({ titulo: `WhatsApp a apoderados (${deportistasFiltrados.length} deportistas)`, destinatarios: destinatariosApoderados(deportistasFiltrados) })}>
                       <Megaphone size={13} /> WhatsApp apoderados
@@ -660,45 +586,17 @@ export default function UsuariosCuentasPanel({
               </div>
 
               <div className="card">
-                <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '10px' }}>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label>Buscar</label>
-                    <div style={{ position: 'relative' }}>
-                      <Search size={15} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--texto-secundario)' }} />
-                      <input
-                        className="form-input"
-                        style={{ paddingLeft: '32px' }}
-                        placeholder="Nombre, correo, RUT o rol"
-                        value={filtroCuentasTexto}
-                        onChange={(e) => setFiltroCuentasTexto(e.target.value)}
-                      />
-                    </div>
-                  </div>
+                <BarraFiltros
+                  busqueda={{ valor: filtroCuentasTexto, onCambiar: setFiltroCuentasTexto, placeholder: 'Nombre, correo, RUT o rol', etiqueta: 'Buscar cuenta' }}
+                  filtros={[
+                    filtroEstado,
+                    { clave: 'perfil', etiqueta: 'Perfil', valor: filtroTipoPerfil, porDefecto: 'todos', opciones: [['todos', 'Todos'], ['apoderado', 'Apoderado'], ['socio', 'Socio'], ['socio_apoderado', 'Socio / Apoderado'], ['directiva', 'Directiva'], ['staff', 'Staff'], ['admin', 'Admin'], ['super_admin', 'Super Admin'], ['jugador', 'Deportista con login propio']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroTipoPerfil },
+                    filtroOrden(['apellido', 'nombre', 'nacimiento', 'edad']),
+                  ]}
+                />
 
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label>Tipo de perfil</label>
-                    <select className="form-input" value={filtroTipoPerfil} onChange={(e) => setFiltroTipoPerfil(e.target.value)}>
-                      <option value="todos">Todos</option>
-                      <option value="apoderado">Apoderado</option>
-                      <option value="socio">Socio</option>
-                      <option value="socio_apoderado">Socio / Apoderado</option>
-                      <option value="directiva">Directiva</option>
-                      <option value="staff">Staff</option>
-                      <option value="admin">Admin</option>
-                      <option value="super_admin">Super Admin</option>
-                      <option value="jugador">Deportista con login propio</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="filter-chips" style={{ marginTop: '10px' }}>
-                  {botonesExportar({
-                    cantidad: cuentasUsuariosFiltradas.length,
-                    archivo: `cuentas-${[filtroTipoPerfil, filtroEstadoUsuarios].filter((f) => f !== 'todos').join('-')}-${hoyLocalISO()}`,
-                    armar: () => listadoCuentas(cuentasUsuariosFiltradas.map((u) => u.raw), jugadoresAdminTodos || []),
-                    titulo: 'Cuentas y deportistas',
-                    subtitulo: [filtroTipoPerfil !== 'todos' && `Perfil ${filtroTipoPerfil}`, ETIQUETA_FILTRO_ESTADO[filtroEstadoUsuarios]].filter(Boolean).join(' · '),
-                  })}
+                <div className="filter-chips">
+                  <span className="uc-conteo">{cuentasUsuariosFiltradas.length} {cuentasUsuariosFiltradas.length === 1 ? 'cuenta' : 'cuentas'}</span>
                   {(esAdmin || esSuperAdmin) && (
                     <button type="button" className="btn-secondary tc-btn" disabled={!cuentasUsuariosFiltradas.length} onClick={() => setAvisoWsp({
                       titulo: `WhatsApp a ${cuentasUsuariosFiltradas.length} cuentas`,
