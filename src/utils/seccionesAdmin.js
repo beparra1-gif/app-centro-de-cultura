@@ -1,6 +1,6 @@
 import {
   Activity, AlertTriangle, Bell, BookOpen, CalendarClock, CreditCard, FileText, History, IdCard,
-  Image, LayoutDashboard, LayoutGrid, ListChecks, Megaphone, ShieldCheck, Stethoscope,
+  Image, LayoutDashboard, ListChecks, Megaphone, ShieldCheck, Stethoscope,
   Trophy, UserPlus, Users, Info, DatabaseBackup, Download, HandHeart, Wallet, ShoppingBag, Settings,
 } from 'lucide-react';
 
@@ -33,7 +33,7 @@ export const SECCIONES_ADMIN = [
     Icon: ShoppingBag, // menú principal en el Inicio del Panel
     color: '#FFCC00',
     items: [
-      { pantalla: 'kiosco', titulo: 'Kiosco', Icon: LayoutGrid, permiso: 'kiosco', desc: 'Ventas, fiado y egresos' },
+      { pantalla: 'kiosco', titulo: 'Kiosco', Icon: ShoppingBag, permiso: 'kiosco', desc: 'Ventas, fiado y egresos' },
     ],
   },
   {

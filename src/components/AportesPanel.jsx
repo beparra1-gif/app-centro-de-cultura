@@ -3,6 +3,7 @@ import { Check, FileText, HandHeart, Handshake, Mail, MessageCircle, RotateCcw, 
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { telefonoParaWhatsApp } from '../utils/codigoActivacion';
+import BarraFiltros from './BarraFiltros';
 
 // Panel → Comunicación → "Donaciones y auspicios": lo que llega del
 // formulario público de Conócenos, con lo acumulado por cada concepto.
@@ -68,11 +69,7 @@ export default function AportesPanel() {
       </div>
       <p className="ap-ayuda">Solo suma lo confirmado: confirma cuando veas el dinero en la cuenta o el acuerdo firmado.</p>
 
-      <div className="ap-filtros" role="radiogroup" aria-label="Mostrar">
-        {FILTROS.map(([v, t]) => (
-          <button key={v} type="button" role="radio" aria-checked={filtro === v} className={filtro === v ? 'activo' : ''} onClick={() => setFiltro(v)}>{t}</button>
-        ))}
-      </div>
+      <BarraFiltros filtros={[{ clave: 'tipo', etiqueta: 'Mostrar', valor: filtro, porDefecto: 'todos', opciones: FILTROS.map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltro }]} />
 
       {visibles.length === 0 && <p className="ap-vacio">Todavía no llega nada por aquí. Cuando alguien llene el formulario de Conócenos aparecerá en esta lista.</p>}
       <ul className="ap-lista">

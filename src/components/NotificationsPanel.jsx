@@ -9,7 +9,7 @@ function NotificationsPanel({
 }) {
   const sinLeer = notificaciones.filter((n) => !n.leida).length;
   return (
-    <div style={{ position: 'fixed', top: '90px', right: '15px', width: '320px', maxHeight: '400px', overflowY: 'auto', zIndex: 1000, background: 'rgba(255,255,255,0.78)', backdropFilter: 'blur(22px)', WebkitBackdropFilter: 'blur(22px)', borderRadius: 'var(--radius-lg)', padding: '8px' }}>
+    <div style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 64px)', right: '15px', width: '320px', maxHeight: '400px', overflowY: 'auto', zIndex: 1000, background: 'rgba(255,255,255,0.78)', backdropFilter: 'blur(22px)', WebkitBackdropFilter: 'blur(22px)', borderRadius: 'var(--radius-lg)', padding: '8px' }}>
       {sinLeer > 0 && onMarcarTodasLeidas && (
         <button type="button" onClick={onMarcarTodasLeidas} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', minHeight: '40px', marginBottom: '8px', borderRadius: 'var(--radius-md)', border: '1px solid var(--borde-suave)', background: 'var(--blanco-tarjeta)', color: 'var(--azul-electrico)', fontSize: '13px', fontWeight: 800, cursor: 'pointer' }}>
           <CheckCheck size={16} aria-hidden="true" /> Marcar todas como leídas ({sinLeer})

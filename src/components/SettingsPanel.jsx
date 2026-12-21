@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, CheckCircle, KeyRound, LogOut, RefreshCw, Save, ShieldCheck, Type } from 'lucide-react';
 import * as api from '../api/client';
 import PushPreferenciasPanel from './PushPreferenciasPanel';
+import BarraFiltros from './BarraFiltros';
 import { MODULOS_ACCESO, normalizarRol, obtenerPermisosBasePorRol } from '../security/accessControl';
 import { showToast } from '../utils/toast';
 
@@ -102,23 +103,11 @@ function SettingsPanel({
     return (
       <div style={{ padding: '12px', borderRadius: 'var(--radius-lg)', background: 'linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(248,250,255,0.96) 100%)', boxShadow: '0 12px 28px rgba(15,23,42,0.06)' }}>
         <h4 style={{ margin: '0 0 10px 0', fontSize: '14px', fontWeight: '900' }}>Control de Permisos</h4>
-        <input
-          type="text"
-          placeholder="Buscar..."
-          value={busquedaPermisos}
-          onChange={e => setBusquedaPermisos(e.target.value)}
-          style={{ width: '100%', padding: '10px', marginBottom: '10px', borderRadius: 'var(--radius-md)', border: '1px solid var(--borde-suave)', fontSize: '12px', background: 'rgba(255,255,255,0.92)' }}
-        />
-        <div style={{ display: 'flex', gap: '6px', marginBottom: '10px', flexWrap: 'wrap' }}>
-          {FILTROS_ROL_PERMISOS.map(({ etiqueta: r }) => (
-            <button
-              key={r}
-              onClick={() => setFiltroRolPermisos(r)}
-              style={{ padding: '8px 12px', borderRadius: 'var(--radius-pill)', background: filtroRolPermisos === r ? 'linear-gradient(180deg, #2f8cff 0%, var(--azul-electrico) 100%)' : 'var(--fondo-input)', color: filtroRolPermisos === r ? 'white' : 'var(--texto-principal)', fontSize: 'var(--texto-min)', fontWeight: '700', border: 'none', cursor: 'pointer' }}
-            >
-              {r}
-            </button>
-          ))}
+        <div style={{ marginBottom: '10px' }}>
+          <BarraFiltros
+            busqueda={{ valor: busquedaPermisos, onCambiar: setBusquedaPermisos, placeholder: 'Buscar cuenta', etiqueta: 'Buscar cuenta' }}
+            filtros={[{ clave: 'perfil', etiqueta: 'Perfil', valor: filtroRolPermisos, porDefecto: 'Todos', opciones: FILTROS_ROL_PERMISOS.map(({ etiqueta }) => ({ valor: etiqueta, etiqueta })), onCambiar: setFiltroRolPermisos }]}
+          />
         </div>
         <div style={{ marginBottom: '10px', padding: '10px 12px', borderRadius: 'var(--radius-md)', background: 'var(--fondo-card-sutil)', border: '1px solid var(--borde-suave)', fontSize: 'var(--texto-min)', color: 'var(--texto-secundario)', lineHeight: '1.35' }}>
           La base de acceso depende del rol; aquí puedes ajustar excepciones por usuario. Superadmin conserva acceso total a todos los módulos. Los cambios no se guardan solos — usa "Guardar cambios" en cada tarjeta.

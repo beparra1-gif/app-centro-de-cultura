@@ -234,7 +234,7 @@ export default function RevisionPadronPanel({ jugadores = [], cuentas = [], onRe
       <section className="card">
         <h4 className="form-subtitle"><History size={16} /> Altas y bajas por mes</h4>
         <p className="fp-ayuda">Ingresos según la fecha de ingreso de cada deportista. Las bajas y reactivaciones se registran desde noviembre de 2026.</p>
-        <div className="fp-tabla-scroll">
+        <div className="fp-tabla-scroll" tabIndex={0} role="region" aria-label="Altas y bajas por mes">
           <table className="fp-tabla">
             <thead><tr><th>Mes</th><th>Ingresos</th><th>Bajas</th><th>Reactivados</th></tr></thead>
             <tbody>
@@ -246,7 +246,7 @@ export default function RevisionPadronPanel({ jugadores = [], cuentas = [], onRe
         </div>
         <h5 className="fp-subtitulo">Últimos cambios de estado</h5>
         {ultimasBajas.length === 0 ? <p className="tc-vacio">Todavía no hay cambios registrados.</p> : (
-          <div className="fp-tabla-scroll">
+          <div className="fp-tabla-scroll" tabIndex={0} role="region" aria-label="Últimos cambios de estado">
             <table className="fp-tabla">
               <thead><tr><th>Fecha</th><th>Deportista</th><th>Categoría</th><th>Cambio</th><th>Motivo</th></tr></thead>
               <tbody>

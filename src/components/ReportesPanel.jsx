@@ -1,4 +1,5 @@
 import { BarChart2, TrendingUp, MessageCircle, Trophy, History, Download, Calendar, Heart, Check } from 'lucide-react';
+import BarraFiltros from './BarraFiltros';
 
 export default function ReportesPanel({
   calcularReportes,
@@ -29,17 +30,13 @@ export default function ReportesPanel({
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px', marginBottom: '15px' }}>
-        <select value={filtroReporteFecha} onChange={(e) => setFiltroReporteFecha(e.target.value)} className="form-input" style={{ fontSize: '12px', borderRadius: 'var(--radius-md)' }}>
-          <option value="semana">Esta semana</option>
-          <option value="mes">Este mes</option>
-          <option value="todos">Todo el tiempo</option>
-        </select>
-        <select value={filtroReporteRama} onChange={(e) => setFiltroReporteRama(e.target.value)} className="form-input" style={{ fontSize: '12px', borderRadius: 'var(--radius-md)' }}>
-          <option value="General">General</option>
-          <option value="Femenina">Rama Femenina</option>
-          <option value="Masculina">Rama Masculina</option>
-        </select>
+      <div style={{ marginBottom: '15px' }}>
+        <BarraFiltros
+          filtros={[
+            { clave: 'periodo', etiqueta: 'Período', valor: filtroReporteFecha, porDefecto: 'mes', opciones: [['semana', 'Esta semana'], ['mes', 'Este mes'], ['todos', 'Todo el tiempo']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroReporteFecha },
+            { clave: 'rama', etiqueta: 'Rama', valor: filtroReporteRama, porDefecto: 'General', opciones: [['General', 'Todas'], ['Femenina', 'Femenina'], ['Masculina', 'Masculina']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroReporteRama },
+          ]}
+        />
       </div>
 
       <div className="segment-control mb-20" style={{ background: 'rgba(255,255,255,0.88)', flexWrap: 'wrap', gap: '4px', borderRadius: 'var(--radius-md)', padding: '4px', minWidth: 'auto' }}>

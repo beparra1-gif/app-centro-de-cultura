@@ -119,7 +119,7 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
                 <span style={{ fontSize: '22px', fontWeight: '800', color: 'var(--texto-principal)', textTransform: 'uppercase', letterSpacing: '0.3px', lineHeight: '1.15', overflowWrap: 'anywhere' }}>
                   {partido.torneo || 'Competencia'}
                 </span>
-                <span style={{ fontSize: '13px', color: 'var(--texto-secundario)', opacity: 0.8, fontWeight: '600' }}>
+                <span style={{ fontSize: '13px', color: 'var(--texto-secundario)', fontWeight: '600' }}>
                   {partido.categoria || 'General'}
                 </span>
               </div>
@@ -186,7 +186,7 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
                   {partido.miEquipo}
                 </div>
                 <div style={{ fontSize: isMobile ? '11px' : '14px', fontWeight: '700', color: 'var(--texto-secundario)', letterSpacing: '1px' }}>vs</div>
-                <div style={{ fontSize: isMobile ? '40px' : '56px', fontWeight: '700', color: '#D1D5DB', fontFamily: "'Bungee', 'Inter Tight', monospace", lineHeight: '0.9' }}>
+                <div style={{ fontSize: isMobile ? '40px' : '56px', fontWeight: '700', color: 'var(--texto-secundario)', fontFamily: "'Bungee', 'Inter Tight', monospace", lineHeight: '0.9' }}>
                   {partido.rival}
                 </div>
               </div>
@@ -488,7 +488,7 @@ export default function ResultadosCards({ partidos, puedeEditar = false, onEdita
               {partido.miEquipo}
             </div>
             <div style={{ fontSize: '11px', fontWeight: '700', color: 'var(--texto-secundario)', margin: '3px 0' }}>vs</div>
-            <div style={{ fontSize: '42px', fontWeight: '900', color: '#D1D5DB', fontFamily: "'Inter Tight', monospace", lineHeight: '1' }}>
+            <div style={{ fontSize: '42px', fontWeight: '900', color: 'var(--texto-secundario)', fontFamily: "'Inter Tight', monospace", lineHeight: '1' }}>
               {partido.rival}
             </div>
           </div>

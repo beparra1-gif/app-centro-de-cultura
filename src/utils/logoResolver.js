@@ -59,7 +59,9 @@ export const obtenerInicialesLogo = (texto = '') => {
     .toUpperCase();
 };
 
-export const construirLogoCandidates = ({ nombre = '', logoUrl = '', slug = '', tipo = '' } = {}) => {
+// disponibles: Set con los nombres de archivo subidos (GET /api/logo-assets/list).
+// Con él solo se piden archivos que existen; sin él se prueban todos, como antes.
+export const construirLogoCandidates = ({ nombre = '', logoUrl = '', slug = '', tipo = '', disponibles } = {}) => {
   const candidatos = [];
   const urlDirecta = absolutizarLogoUrl(logoUrl);
   const slugBase = normalizarSlugLogo(slug || nombre);
@@ -82,20 +84,20 @@ export const construirLogoCandidates = ({ nombre = '', logoUrl = '', slug = '', 
     agregarCandidato('/api/logo-assets/file/club-logo.png');
   }
 
-  if (slugBase) {
-    extensionesLogo.forEach((extension) => {
-      agregarCandidato(`/logos/${slugBase}.${extension}`);
-      agregarCandidato(`/api/logo-assets/file/${slugBase}.${extension}`);
-    });
-  }
+  const agregarAdivinado = (archivo) => {
+    if (disponibles) {
+      if (disponibles.has(archivo)) agregarCandidato(`/api/logo-assets/file/${archivo}`);
+      return;
+    }
+    agregarCandidato(`/logos/${archivo}`);
+    agregarCandidato(`/api/logo-assets/file/${archivo}`);
+  };
 
   if (slugBase) {
+    extensionesLogo.forEach((extension) => agregarAdivinado(`${slugBase}.${extension}`));
     const prefijos = tipoBase ? [tipoBase, ...prefijosLogo.filter((prefijo) => prefijo !== tipoBase)] : prefijosLogo;
     prefijos.forEach((prefijo) => {
-      extensionesLogo.forEach((extension) => {
-        agregarCandidato(`/logos/${prefijo}-${slugBase}.${extension}`);
-        agregarCandidato(`/api/logo-assets/file/${prefijo}-${slugBase}.${extension}`);
-      });
+      extensionesLogo.forEach((extension) => agregarAdivinado(`${prefijo}-${slugBase}.${extension}`));
     });
   }
 

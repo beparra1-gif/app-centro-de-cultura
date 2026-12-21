@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { ChevronRight, X } from 'lucide-react';
 import useModalAccesible from '../utils/useModalAccesible';
 import { claveSeccion } from '../utils/seccionesAdmin';
@@ -24,8 +24,9 @@ function HojaMenu({ grupo, badges, badgeTxt, onIr, onCerrar }) {
           {grupo.items.map((item) => {
             const { Icon: IconItem } = item;
             const badge = badges[item.vista] || 0;
+            // flushSync: la hoja se cierra antes de navegar; si la sección aún cargaba, la hoja (portal) seguía abierta hasta que llegara.
             return (
-              <button key={claveSeccion(item)} type="button" className="pn-item" onClick={() => { onCerrar(); onIr(item); }}>
+              <button key={claveSeccion(item)} type="button" className="pn-item" onClick={() => { flushSync(onCerrar); onIr(item); }}>
                 <span className="pn-icono" aria-hidden="true"><IconItem size={18} strokeWidth={2.2} /></span>
                 <span className="pn-texto">
                   <strong>{item.titulo}</strong>
@@ -50,9 +51,10 @@ export default function MenusAdmin({ grupos, badges = {}, badgeTxt = {}, onIr })
     <>
       <div className="mn-grilla">
         {grupos.map((g) => {
-          const { Icon } = g;
           const total = g.items.reduce((suma, i) => suma + (badges[i.vista] || 0), 0);
           const unico = g.items.length === 1;
+          // Un menú de una sola sección se muestra como esa sección (staff ve "Citaciones", no "Deportistas").
+          const { titulo, Icon } = unico ? g.items[0] : g;
           const resumen = unico ? g.items[0].desc : `${g.items.length} opciones`;
           return (
             <button
@@ -61,11 +63,11 @@ export default function MenusAdmin({ grupos, badges = {}, badgeTxt = {}, onIr })
               className="mn-tarjeta"
               style={{ '--pn-color': g.color }}
               aria-haspopup={unico ? undefined : 'dialog'}
-              aria-label={`${g.titulo}: ${resumen}${total ? `, ${total} pendientes` : ''}`}
+              aria-label={`${titulo}: ${resumen}${total ? `, ${total} pendientes` : ''}`}
               onClick={() => (unico ? onIr(g.items[0]) : setAbierto(g.titulo))}
             >
               {Icon && <span className="mn-icono" aria-hidden="true"><Icon size={24} strokeWidth={2} /></span>}
-              <strong>{g.titulo}</strong>
+              <strong>{titulo}</strong>
               <small>{resumen}</small>
               {total > 0 && <span className="pn-badge mn-badge" aria-hidden="true">{total}</span>}
             </button>

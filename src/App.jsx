@@ -72,17 +72,27 @@ const AcademiaPanel = lazy(() => import('./components/AcademiaPanel'));
 const TarjetaJugadorPanel = lazy(() => import('./components/TarjetaJugadorPanel'));
 const PaseTorneoPanel = lazy(() => import('./components/PaseTorneoPanel'));
 const ModoSimplePanel = lazy(() => import('./components/ModoSimplePanel'));
-const PushToast = lazy(() => import('./components/PushToast'));
-const PushHistorialModal = lazy(() => import('./components/PushHistorialModal'));
-const WhatsAppPanel = lazy(() => import('./components/WhatsAppPanel'));
-const WhatsAppHistorialModal = lazy(() => import('./components/WhatsAppHistorialModal'));
-const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
-const OnboardingModal = lazy(() => import('./components/OnboardingModal'));
+// Paneles flotantes fuera de <main>: cada uno con su propio límite de carga, que
+// no muestra nada mientras llega su código. Antes caían en el Suspense de toda la
+// app, que la ocultaba entera sobre el fondo negro (pantalla negra al iniciar
+// sesión o abrir Configuración con internet lento).
+const diferido = (cargar) => {
+  const Componente = lazy(cargar);
+  return function PanelDiferido(props) {
+    return <Suspense fallback={null}><Componente {...props} /></Suspense>;
+  };
+};
+const PushToast = diferido(() => import('./components/PushToast'));
+const PushHistorialModal = diferido(() => import('./components/PushHistorialModal'));
+const WhatsAppPanel = diferido(() => import('./components/WhatsAppPanel'));
+const WhatsAppHistorialModal = diferido(() => import('./components/WhatsAppHistorialModal'));
+const SettingsPanel = diferido(() => import('./components/SettingsPanel'));
+const OnboardingModal = diferido(() => import('./components/OnboardingModal'));
 const PublicFacadePanel = lazy(() => import('./components/PublicFacadePanel'));
 const ComunicacionFormPanel = lazy(() => import('./components/ComunicacionFormPanel'));
-const NotificationsPanel = lazy(() => import('./components/NotificationsPanel'));
-const SearchPanel = lazy(() => import('./components/SearchPanel'));
-const NotificationHistoryPanel = lazy(() => import('./components/NotificationHistoryPanel'));
+const NotificationsPanel = diferido(() => import('./components/NotificationsPanel'));
+const SearchPanel = diferido(() => import('./components/SearchPanel'));
+const NotificationHistoryPanel = diferido(() => import('./components/NotificationHistoryPanel'));
 
 // Año de cobro en curso (utils/anioCobro): se pide su histórico de UTM y,
 // desde 2027, también el del año anterior para lo que quedó adeudado.
@@ -228,11 +238,6 @@ function App() {
   const [filtroReporteRama, setFiltroReporteRama] = useState('General'); // General, Femenina, Masculina
   const [vistaGraficos, setVistaGraficos] = useState('pie'); // pie, bar, line
 
-  // --- ESTADOS: FASE 7 - DASHBOARD SALUD + ALERTAS INTELIGENTES ---
-  const [alertas, setAlertas] = useState([]);
-  const [saludDelSistema, setSaludDelSistema] = useState({});
-  const [vistaSaludTab, setVistaSaludTab] = useState('dashboard'); // dashboard, alertas, timeline
-
   // --- ESTADOS: FASE 8 - NOTIFICACIONES PUSH EN TIEMPO REAL ---
   const [pushNotificaciones, setPushNotificaciones] = useState([]);
   const [badgeCount, setBadgeCount] = useState(0);
@@ -326,8 +331,10 @@ function App() {
   }, [pantallaActiva, vistaAdmin]);
   // Al cambiar de pantalla o de sección, la nueva parte desde arriba (antes
   // quedaba con el scroll de la anterior y se abría a media página).
+  // Instantáneo: con el scroll suave del CSS, Safari cortaba la animación al
+  // crecer el contenido y el Muro quedaba ~590 px más abajo.
   useEffect(() => {
-    document.querySelector('.ios-main')?.scrollTo?.({ top: 0 });
+    document.querySelector('.ios-main')?.scrollTo?.({ top: 0, behavior: 'instant' });
   }, [pantallaActiva, vistaAdmin]);
   const [logAuditoria, setLogAuditoria] = useState([]);
   const [jugadoresVisitaAdmin, setJugadoresVisitaAdmin] = useState([]);
@@ -2529,7 +2536,6 @@ function App() {
 
   const sincronizarDatosDesdeSheets = async () => {
     await cargarDatos({ manual: true });
-    generarAlertas();
   };
 
   const publicarMaterialAcademia = async ({ titulo, url, tipo, rama, categorias }) => {
@@ -2888,81 +2894,6 @@ function App() {
     }
 
     return null;
-  };
-
-  // ========== FASE 7: DASHBOARD DE SALUD + ALERTAS INTELIGENTES ==========
-  
-  const calcularScoreDeCliente = () => {
-    let score = 0;
-    
-    // 1. Comunicaciones activas (0-25 puntos)
-    const comActivas = comunicaciones.filter(c => c.FECHA).length;
-    score += Math.min(25, comActivas * 5);
-    
-    // 2. Engagement promedio (0-25 puntos)
-    const totalReacciones = comunicaciones.reduce((sum, c) => sum + Object.values(c.reacciones || {}).reduce((s, r) => s + r, 0), 0);
-    const totalComentarios = Object.values(comentariosUI).flat().length;
-    score += Math.min(25, (totalReacciones + totalComentarios) * 2);
-    
-    // 3. Socios activos sin deuda (0-25 puntos)
-    const sociosActivos = (cuentasAdmin || []).filter((c) => Boolean(c.es_socio)).length;
-    score += Math.min(25, sociosActivos * 2);
-    
-    // 4. Alertas críticas (0-25 puntos - penalización)
-    const alertasCriticas = alertas.filter(a => a.urgencia === 'Crítica').length;
-    score -= alertasCriticas * 10;
-    
-    return Math.max(0, Math.min(100, score));
-  };
-
-  const generarAlertas = () => {
-    const nuevasAlertas = [];
-    
-    // Alerta 1: Engagement bajo
-    const totalEngagement = Object.values(comentariosUI).flat().length + 
-                          comunicaciones.reduce((sum, c) => sum + Object.values(c.reacciones || {}).reduce((s, r) => s + r, 0), 0);
-    if (totalEngagement < 15) {
-      nuevasAlertas.push({
-        id: nextId(),
-        tipo: 'engagement',
-        titulo: 'Engagement Bajo',
-        descripcion: `Solo ${totalEngagement} interacciones en últimas 24h`,
-        urgencia: 'Media',
-        timestamp: new Date()
-      });
-    }
-    
-    // Alerta 2: Comunicaciones sin respuesta
-    const comSinRespuesta = comunicaciones.filter(c => {
-      const comentarios = comentariosUI[c.id] || [];
-      return comentarios.length === 0 && c.solicita_asistencia;
-    });
-    if (comSinRespuesta.length > 0) {
-      nuevasAlertas.push({
-        id: nextId(),
-        tipo: 'respuesta',
-        titulo: 'Sin Respuestas',
-        descripcion: `${comSinRespuesta.length} comunicaciones esperando respuesta`,
-        urgencia: 'Baja',
-        timestamp: new Date()
-      });
-    }
-    
-    // Alerta 4: Usuarios inactivos
-    nuevasAlertas.push({
-      id: nextId(),
-      tipo: 'inactividad',
-      titulo: 'Usuarios Inactivos',
-      descripcion: '3 usuarios sin actividad > 7 días',
-      urgencia: 'Baja',
-      timestamp: new Date()
-    });
-    
-    setAlertas(nuevasAlertas);
-    setSaludDelSistema({
-      estado: totalEngagement > 30 ? 'Óptimo' : totalEngagement > 15 ? 'Atención' : 'Crítico',
-      color: totalEngagement > 30 ? 'var(--verde-victoria)' : totalEngagement > 15 ? 'var(--naranja-aviso)' : 'var(--rojo-alerta)'
-    });
   };
 
   // ========== FASE 8: SISTEMA DE NOTIFICACIONES PUSH EN TIEMPO REAL ==========
@@ -3324,9 +3255,9 @@ function App() {
   // pantallaActiva === 'scoreboard_live' más abajo, por si se reactiva).
   const modulosNavegacionVisibles = modulosNavegacionOrden
     .filter((modulo) => !(esRolAdminUnificado && ['perfil', 'jugador', 'asistencia_staff', 'scoreboard_live'].includes(modulo)))
-    // "Pupilos" sin deportistas a cargo (ej. socio sin hijos) era una pestaña
-    // vacía: se oculta hasta que la familia tenga al menos un pupilo.
-    .filter((modulo) => !(modulo === 'jugador' && esPerfilFamiliarNav && pupilosDisponibles.length === 0))
+    // "Pupilos" y Academia sin deportistas a cargo (ej. socio sin hijos) eran
+    // pestañas vacías: se ocultan hasta que la familia tenga al menos un pupilo.
+    .filter((modulo) => !(['jugador', 'academia'].includes(modulo) && esPerfilFamiliarNav && pupilosDisponibles.length === 0))
     // Staff solo tiene "Mi Cuenta" si es apoderado de algún deportista.
     .filter((modulo) => !(modulo === 'perfil' && rolUsuario === 'staff' && pupilosFamilia.length === 0))
     .filter((modulo) => puedeVerPantalla(modulo));
@@ -3444,7 +3375,7 @@ function App() {
       )}
       
       {/* HEADER DINÁMICO E INTELIGENTE */}
-      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''}`} style={estiloTema(temaHeader)}>
+      <header className={`ios-header ${temaHeader ? 'ios-header-equipo' : ''} ${rolUsuario ? 'ios-header-compacto' : ''}`} style={estiloTema(temaHeader)}>
         <div className="header-btn-zone">
           {/* Solo aparece cuando hay versión nueva; "al día" y la revisión manual viven en Configuración. */}
           {appVersionState.hasUpdate && (
@@ -3544,7 +3475,7 @@ function App() {
       )}
 
       {rolUsuario && showSettings && (
-        <div ref={settingsPanelRef} className="floating-panel settings-panel" style={{position: 'absolute', top: '90px', right: '15px', width: '380px', maxHeight: '500px', background: 'var(--blanco-tarjeta)', borderRadius: 'var(--radius-md)', boxShadow: '0 15px 40px rgba(0,0,0,0.3)', zIndex: 999, padding: '20px', border: '1px solid rgba(0,0,0,0.05)', overflowY: 'auto'}}>
+        <div ref={settingsPanelRef} className="floating-panel settings-panel" style={{position: 'absolute', top: 'calc(env(safe-area-inset-top, 0px) + 64px)', right: '15px', width: '380px', maxHeight: '500px', background: 'var(--blanco-tarjeta)', borderRadius: 'var(--radius-md)', boxShadow: '0 15px 40px rgba(0,0,0,0.3)', zIndex: 999, padding: '20px', border: '1px solid rgba(0,0,0,0.05)', overflowY: 'auto'}}>
           <SettingsPanel
             rolUsuario={rolUsuario}
             rutUsuario={rolUsuario !== 'visita' && sesionToken ? usuarioAutenticado?.rut : ''}
@@ -3595,7 +3526,7 @@ function App() {
 
       {/* Panel antiguo de notificaciones - REMOVIDO EN FAVOR DE RENDERNOTIFICACIONES */}
       {mostrarBusqueda && (
-        <div className="floating-panel search-panel" style={{position: 'fixed', top: '90px', left: '50%', transform: 'translateX(-50%)', width: '90%', maxWidth: '500px', maxHeight: '600px', background: 'var(--blanco-tarjeta)', borderRadius: 'var(--radius-md)', boxShadow: '0 15px 40px rgba(0,0,0,0.3)', zIndex: 999, padding: '20px', border: '1px solid rgba(0,0,0,0.05)', overflowY: 'auto'}}>
+        <div className="floating-panel search-panel" style={{position: 'fixed', top: 'calc(env(safe-area-inset-top, 0px) + 64px)', left: '50%', transform: 'translateX(-50%)', width: '90%', maxWidth: '500px', maxHeight: '600px', background: 'var(--blanco-tarjeta)', borderRadius: 'var(--radius-md)', boxShadow: '0 15px 40px rgba(0,0,0,0.3)', zIndex: 999, padding: '20px', border: '1px solid rgba(0,0,0,0.05)', overflowY: 'auto'}}>
           <SearchPanel
             busquedaGlobal={busquedaGlobal}
             setBusquedaGlobal={setBusquedaGlobal}
@@ -3714,6 +3645,9 @@ function App() {
       {/* RUTEADOR CENTRAL CON SKELETON LOADERS */}
       {/* main es la zona con scroll: tabIndex permite desplazarla con teclado aunque la pantalla no tenga botones. */}
       <main tabIndex={0} className={`ios-main ${isAppLoading ? 'screen-loading' : 'screen-ready'}`}>
+        {/* Cada pantalla se carga aparte: mientras llega su código el esqueleto va
+            solo aquí, con encabezado y barra visibles (antes ocultaba toda la app). */}
+        <Suspense fallback={<SkeletonLoaderPanel />}>
         {isAppLoading ? <SkeletonLoaderPanel /> : modoSimpleActivo ? (
           <ModoSimplePanel
             pupiloActivo={pupiloActivo}
@@ -3932,7 +3866,6 @@ function App() {
                 vistaAdmin={vistaAdmin}
                 setVistaAdmin={setVistaAdmin}
                 seccionesAdmin={seccionesVisibles({ esSuperAdmin: rolUsuario === 'super_admin', puedeVer: puedeVerPantalla })}
-                generarAlertas={generarAlertas}
                 pagosPendientesAdmin={pagosPendientesAdmin}
                 setPagosPendientesAdmin={setPagosPendientesAdmin}
                 logAuditoria={logAuditoria}
@@ -3949,12 +3882,6 @@ function App() {
                 exportarReportePDF={exportarReportePDF}
                 renderGraficoSVG={renderGraficoSVG}
                 cuentasIncompletas={cuentasIncompletas}
-                vistaSaludTab={vistaSaludTab}
-                setVistaSaludTab={setVistaSaludTab}
-                alertas={alertas}
-                saludDelSistema={saludDelSistema}
-                comunicacionesCount={comunicaciones.length}
-                calcularScoreDeCliente={calcularScoreDeCliente}
                 comunicaciones={comunicaciones}
                 setComunicaciones={setComunicaciones}
                 cuentasAdmin={cuentasAdmin}
@@ -3990,6 +3917,7 @@ function App() {
             )}
           </>
         )}
+        </Suspense>
       </main>
 
       {/* NAVEGACIÓN GLASSMORPHISM */}

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { User } from 'lucide-react';
 import BarraFiltros from './BarraFiltros';
 import { coincideAlguna } from '../utils/texto';
+import { ordenarCategorias } from '../utils/informeDeuda';
 
 const normalizarTexto = (texto = '') => String(texto || '')
   .trim()
@@ -31,7 +32,7 @@ function BuscadorJugadorAdmin({ jugadores, pupiloActivo, onSeleccionar }) {
   };
 
   const ramas = useMemo(() => agruparValoresUnicos(lista.map((j) => j.rama)), [lista]);
-  const categorias = useMemo(() => agruparValoresUnicos(lista.map((j) => j.categoria)), [lista]);
+  const categorias = useMemo(() => agruparValoresUnicos(lista.map((j) => j.categoria)).sort(ordenarCategorias), [lista]);
 
   const resultados = useMemo(() => {
     const termino = normalizarTexto(busqueda);
@@ -53,7 +54,7 @@ function BuscadorJugadorAdmin({ jugadores, pupiloActivo, onSeleccionar }) {
         Buscar deportista
       </strong>
       <BarraFiltros
-        busqueda={{ valor: busqueda, onCambiar: setBusqueda, placeholder: 'Nombre del deportista...', etiqueta: 'Buscar deportista' }}
+        busqueda={{ valor: busqueda, onCambiar: setBusqueda, placeholder: 'Nombre', etiqueta: 'Buscar deportista' }}
         filtros={[
           { clave: 'rama', etiqueta: 'Rama', valor: filtroRama, porDefecto: '', opciones: [{ valor: '', etiqueta: 'Todas' }, ...ramas.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: setFiltroRama },
           { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroCategoria, opciones: categorias.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setFiltroCategoria },

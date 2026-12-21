@@ -895,7 +895,7 @@ function TarjetaJugadorPanel({
                 <div>
                   <strong style={{ fontSize: '16px', fontWeight: '900' }}>{pupiloActivo?.nombre ? `Resumen de ${String(pupiloActivo.nombre).split(' ').slice(0, 2).join(' ')}` : 'Resumen del deportista'}</strong>
                 </div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '900', padding: '6px 10px', borderRadius: '999px', background: 'rgba(255,255,255,0.16)' }}>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: '900', padding: '6px 10px', borderRadius: '999px', background: 'rgba(255,255,255,0.16)', whiteSpace: 'nowrap', flexShrink: 0 }}>
                   <Trophy size={14} /> Nivel {nivelActualNumero}
                 </div>
               </div>
@@ -921,8 +921,8 @@ function TarjetaJugadorPanel({
                   <strong className="stat-value" style={{ color: '#00C7BE' }}>{pupiloActivo.estadoDeportivo || 'Activo'}</strong>
                 </div>
                 <div className="stat-box">
-                  <span className="stat-label">Validacion</span>
-                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '13px', color: 'var(--verde-victoria)' }}><ShieldCheck size={14} /> Ficha habilitada</strong>
+                  <span className="stat-label">Validación</span>
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '13px', color: '#30D158' }}><ShieldCheck size={14} /> Ficha habilitada</strong>
                 </div>
               </div>
             </div>

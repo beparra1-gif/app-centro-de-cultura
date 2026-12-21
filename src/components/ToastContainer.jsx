@@ -83,8 +83,8 @@ function ToastContainer() {
               style={{
                 background: 'rgba(120,120,128,0.12)',
                 border: 'none',
-                width: '22px',
-                height: '22px',
+                width: '28px',
+                height: '28px',
                 borderRadius: 'var(--radius-pill)',
                 cursor: 'pointer',
                 color: 'var(--texto-secundario)',

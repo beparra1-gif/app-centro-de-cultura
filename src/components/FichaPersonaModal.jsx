@@ -72,7 +72,7 @@ function GrillaMeses({ titulo, fila }) {
 function TablaPagos({ pagos, puedeBorrar = false, onBorrar }) {
   if (!pagos.length) return <p className="tc-vacio">Sin pagos registrados.</p>;
   return (
-    <div className="fp-tabla-scroll">
+    <div className="fp-tabla-scroll" tabIndex={0} role="region" aria-label="Pagos">
       <table className="fp-tabla">
         <thead>
           <tr><th>Mes</th><th>Concepto</th><th>Monto</th><th>Estado</th><th>Notas</th>{puedeBorrar && <th aria-label="Acciones" />}</tr>

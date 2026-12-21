@@ -1846,6 +1846,11 @@ export const torneosAPI = {
 
 // ========== ACTIVOS VISUALES ==========
 
+// Nombres de archivo de los logos subidos, pedidos una vez por sesión: LogoAvatar
+// solo pide los que existen (antes probaba ~50 nombres a ciegas por logo y el
+// Muro disparaba cientos de peticiones fallidas). Subir o borrar lo renueva.
+let catalogoLogosPromesa = null;
+
 export const assetsAPI = {
   uploadLogo: async (formData, { onProgress } = {}) => {
     return new Promise((resolve, reject) => {
@@ -1872,6 +1877,7 @@ export const assetsAPI = {
         }
 
         if (xhr.status >= 200 && xhr.status < 300) {
+          catalogoLogosPromesa = null;
           resolve(payload || {});
           return;
         }
@@ -1891,12 +1897,23 @@ export const assetsAPI = {
     return handleResponse(response);
   },
 
+  catalogoLogos: () => {
+    if (!catalogoLogosPromesa) {
+      catalogoLogosPromesa = assetsAPI.listLogos()
+        .then((respuesta) => new Set((respuesta?.logos || []).map((logo) => String(logo.filename))))
+        .catch((error) => { catalogoLogosPromesa = null; throw error; });
+    }
+    return catalogoLogosPromesa;
+  },
+
   deleteLogo: async (filename) => {
     const safeFilename = encodeURIComponent(String(filename || '').trim());
     const response = await apiFetch(`${API_BASE_URL}/logo-assets/${safeFilename}`, {
       method: 'DELETE',
     });
-    return handleResponse(response);
+    const resultado = await handleResponse(response);
+    catalogoLogosPromesa = null;
+    return resultado;
   },
 };
 

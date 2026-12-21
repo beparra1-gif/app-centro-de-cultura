@@ -6,6 +6,7 @@ import SkeletonLoaderPanel from './SkeletonLoaderPanel';
 
 import { coincideAlguna, mismoTexto, unicosSinMayusculas } from '../utils/texto';
 import BarraFiltros from './BarraFiltros';
+import { ordenarCategorias } from '../utils/informeDeuda';
 const normalizarNombreCompleto = (item = {}) => (
   `${item.nombres || ''} ${item.apellido_paterno || ''} ${item.apellido_materno || ''}`.trim() || 'Deportista'
 );
@@ -29,7 +30,7 @@ function FiltroRamaCategoria({ jugadoresAdmin, filtroRama, setFiltroRama, filtro
 
   const categoriasDisponibles = useMemo(() => {
     const base = (jugadoresAdmin || []).filter((j) => filtroRama === 'Todas' || mismoTexto(j.rama, filtroRama));
-    return unicosSinMayusculas(base.map((j) => j.categoria)).sort();
+    return unicosSinMayusculas(base.map((j) => j.categoria)).sort(ordenarCategorias);
   }, [jugadoresAdmin, filtroRama]);
 
   return (

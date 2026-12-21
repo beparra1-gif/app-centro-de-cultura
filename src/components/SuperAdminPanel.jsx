@@ -70,9 +70,8 @@ import { mapearJugadorAPupilo } from '../utils/pupiloMapper';
 import { estaActivo, soloActivos } from '../utils/estadoActivo';
 import { CATEGORIAS_POR_RAMA } from '../utils/categoriasDeportivas';
 import ReportesPanel from './ReportesPanel';
-import SaludAlertasPanel from './SaludAlertasPanel';
-import SaludDashboardPanel from './SaludDashboardPanel';
-import SaludTimelinePanel from './SaludTimelinePanel';
+import SaludDeportistasPanel from './SaludDeportistasPanel';
+import { ordenarCategorias } from '../utils/informeDeuda';
 import SettingsPanel from './SettingsPanel';
 import CampoCategoria from './CampoCategoria';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
@@ -121,7 +120,6 @@ function SuperAdminPanel({
   usuarioAutenticado,
   vistaAdmin,
   setVistaAdmin,
-  generarAlertas,
   pagosPendientesAdmin,
   setPagosPendientesAdmin,
   logAuditoria,
@@ -138,12 +136,6 @@ function SuperAdminPanel({
   exportarReportePDF,
   renderGraficoSVG,
   cuentasIncompletas,
-  vistaSaludTab,
-  setVistaSaludTab,
-  alertas,
-  saludDelSistema,
-  comunicacionesCount,
-  calcularScoreDeCliente,
   comunicaciones,
   setComunicaciones,
   cuentasAdmin: cuentasAdminTodas,
@@ -379,7 +371,7 @@ function SuperAdminPanel({
   }, [jugadoresAdmin]);
 
   const ramasClub = [...new Set((jugadoresAdmin || []).map((j) => j.rama).filter(Boolean))].sort();
-  const categoriasClub = unicosSinMayusculas((jugadoresAdmin || []).map((j) => j.categoria)).sort();
+  const categoriasClub = unicosSinMayusculas((jugadoresAdmin || []).map((j) => j.categoria)).sort(ordenarCategorias);
 
   // Filtro de mes a nivel de todo Resumen: al elegir un mes, las stats de
   // arriba, la fila de recaudación y AMBAS listas de morosos (socios y
@@ -1018,7 +1010,7 @@ function SuperAdminPanel({
     const valores = jugadoresAdmin
       .map(j => (j.categoria || '').trim())
       .filter(Boolean);
-    return [...new Set(valores)].sort((a, b) => a.localeCompare(b, 'es'));
+    return [...new Set(valores)].sort(ordenarCategorias);
   }, [jugadoresAdmin]);
 
   const obtenerNivelCategoria = (categoria = '') => {
@@ -1685,11 +1677,9 @@ function SuperAdminPanel({
     }
   };
 
-  // Salud y Resultados se abren desde el menú lateral, no solo desde Inicio: cargan al entrar.
+  // Resultados se abre desde el menú lateral, no solo desde Inicio: carga al entrar.
   useEffect(() => {
-    if (vistaAdmin === 'salud') generarAlertas?.();
     if (vistaAdmin === 'resultados') void cargarPartidosAdmin();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vistaAdmin]);
 
   const resetFormResultado = () => {
@@ -5825,9 +5815,11 @@ function SuperAdminPanel({
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginTop: '12px' }}>
             <h4 className="section-title" style={{ margin: 0 }}>Últimos partidos registrados</h4>
-            <button className="btn-secondary" onClick={borrarPartidosPrueba}>
-              Borrar partidos de prueba
-            </button>
+            {partidosAdmin.some(esPartidoPrueba) && (
+              <button className="btn-secondary" onClick={borrarPartidosPrueba}>
+                Borrar partidos de prueba
+              </button>
+            )}
           </div>
           {cargandoPartidos && <p style={{ fontSize: '13px', color: 'var(--texto-secundario)' }}>Cargando...</p>}
           {!cargandoPartidos && partidosAdmin.length === 0 && (
@@ -5923,35 +5915,7 @@ function SuperAdminPanel({
       {vistaAdmin === 'salud' && (
         <div className="fade-in">
           <BotonVolverAdmin onVolver={() => setVistaAdmin('inicio')} label="Volver al Panel" />
-          {(() => {
-            const reportes = calcularReportes();
-            const scoreActual = calcularScoreDeCliente();
-            const engagementTotal = reportes.totalComentarios + reportes.totalReacciones;
-
-            return (
-              <>
-          <div className="scroll-horizontal-menu mb-15">
-            <div className="segment-control" style={{ minWidth: '300px' }}>
-              <button type="button" className={`segment-btn ${vistaSaludTab === 'dashboard' ? 'active' : ''}`} onClick={() => setVistaSaludTab('dashboard')}>Dashboard</button>
-              <button type="button" className={`segment-btn ${vistaSaludTab === 'alertas' ? 'active' : ''}`} onClick={() => setVistaSaludTab('alertas')}>Alertas</button>
-              <button type="button" className={`segment-btn ${vistaSaludTab === 'timeline' ? 'active' : ''}`} onClick={() => setVistaSaludTab('timeline')}>Timeline</button>
-            </div>
-          </div>
-
-          {vistaSaludTab === 'dashboard' && (
-            <SaludDashboardPanel
-              scoreActual={scoreActual}
-              saludDelSistema={saludDelSistema}
-              comunicacionesCount={comunicacionesCount}
-              engagementTotal={engagementTotal}
-              alertasCount={alertas.length}
-            />
-          )}
-          {vistaSaludTab === 'alertas' && <SaludAlertasPanel alertas={alertas} />}
-          {vistaSaludTab === 'timeline' && <SaludTimelinePanel />}
-              </>
-            );
-          })()}
+          <SaludDeportistasPanel jugadores={jugadoresAdmin} />
         </div>
       )}
 

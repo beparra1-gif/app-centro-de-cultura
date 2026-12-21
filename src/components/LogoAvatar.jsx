@@ -1,5 +1,23 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import * as api from '../api/client';
 import { construirLogoCandidates, obtenerInicialesLogo, normalizarNombreLogo } from '../utils/logoResolver';
+
+// Mientras llega la lista de logos subidos solo se usa la URL directa (y el
+// logo del club); si la lista falla se prueba a ciegas, como antes.
+const SIN_LOGOS = new Set();
+let ultimoCatalogo = null; // evita mostrar las iniciales un instante en cada montaje
+function useCatalogoLogos() {
+  const [catalogo, setCatalogo] = useState(ultimoCatalogo);
+  useEffect(() => {
+    let vigente = true;
+    api.assetsAPI.catalogoLogos()
+      .then((lista) => { ultimoCatalogo = lista; if (vigente) setCatalogo(lista); })
+      .catch(() => { if (vigente) setCatalogo(false); });
+    return () => { vigente = false; };
+  }, []);
+  if (catalogo === false) return undefined;
+  return catalogo || SIN_LOGOS;
+}
 
 function LogoAvatar({
   nombre = '',
@@ -14,12 +32,16 @@ function LogoAvatar({
   style = {},
   objectFit = 'cover',
 }) {
+  const disponibles = useCatalogoLogos();
   const candidatos = useMemo(
-    () => construirLogoCandidates({ nombre, logoUrl, slug, tipo }),
-    [nombre, logoUrl, slug, tipo]
+    () => construirLogoCandidates({ nombre, logoUrl, slug, tipo, disponibles }),
+    [nombre, logoUrl, slug, tipo, disponibles]
   );
-  const [indice, setIndice] = useState(0);
-  const [usarFallback, setUsarFallback] = useState(false);
+  // El intento se reinicia cuando cambian los candidatos (llegó la lista u
+  // otro nombre); antes seguía con el índice del logo anterior.
+  const firma = candidatos.join('|');
+  const [intento, setIntento] = useState({ firma, indice: 0, fallback: false });
+  const { indice, fallback: usarFallback } = intento.firma === firma ? intento : { indice: 0, fallback: false };
 
   const logoActual = candidatos[indice] || '';
   const etiqueta = fallbackText || obtenerInicialesLogo(nombre);
@@ -72,13 +94,11 @@ function LogoAvatar({
       <img
         src={logoActual}
         alt={title || normalizarNombreLogo(nombre)}
-        onError={() => {
-          if (indice < candidatos.length - 1) {
-            setIndice((actual) => Math.min(actual + 1, candidatos.length - 1));
-          } else {
-            setUsarFallback(true);
-          }
-        }}
+        onError={() => setIntento(
+          indice < candidatos.length - 1
+            ? { firma, indice: indice + 1, fallback: false }
+            : { firma, indice, fallback: true }
+        )}
         style={{ width: '100%', height: '100%', objectFit }}
       />
     </div>

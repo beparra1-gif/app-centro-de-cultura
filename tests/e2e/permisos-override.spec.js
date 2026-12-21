@@ -23,11 +23,11 @@ const tokenDe = async (request, rut) => {
 const alternarModulo = async (page, nombreCuenta, modulo) => {
   // Engranaje → "Permisos por usuario" lleva a Admin → Permisos (vista
   // completa). Si ya estamos ahí, se reutiliza.
-  if (!(await page.getByPlaceholder('Buscar...').isVisible())) {
+  if (!(await page.getByPlaceholder('Buscar cuenta').isVisible())) {
     await page.getByTitle('Configuración y Perfil').click();
     await page.getByRole('button', { name: /Permisos por usuario/ }).click();
   }
-  await page.getByPlaceholder('Buscar...').fill(nombreCuenta);
+  await page.getByPlaceholder('Buscar cuenta').fill(nombreCuenta);
   const tarjeta = page.locator('div', { has: page.getByText(nombreCuenta.toUpperCase(), { exact: true }) })
     .filter({ has: page.getByRole('button', { name: modulo, exact: true }) }).last();
   await tarjeta.getByRole('button', { name: modulo, exact: true }).click();

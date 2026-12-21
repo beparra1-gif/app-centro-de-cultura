@@ -117,7 +117,9 @@ test('staff pide el resumen de asistencia por deportista con periodo y lo ve con
 test('staff cita a un partido solo a deportistas de su categoría', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.staff.rut);
   await page.locator('.nav-item', { hasText: 'Citaciones' }).click();
-  await page.getByRole('button', { name: /Citaciones/ }).first().click();
+  // La tarjeta del contenido: mientras la sección carga, la barra lateral sigue
+  // visible y su botón "Citaciones" sería el primero.
+  await page.getByRole('main').getByRole('button', { name: /Citaciones/ }).first().click();
   // Creador por pasos: categoría → partido → fecha y lugar → citados → publicar.
   // El staff solo tiene SUB-13 para elegir (su categoría asignada).
   const categoria = page.locator('select', { has: page.locator('option', { hasText: 'SUB-13' }) }).first();

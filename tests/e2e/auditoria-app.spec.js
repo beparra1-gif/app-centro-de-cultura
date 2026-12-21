@@ -5,6 +5,7 @@
 // Deja el detalle en test-results/auditoria-app.json.
 import fs from 'node:fs';
 import { test, expect } from '@playwright/test';
+import { SECCIONES_ADMIN } from '../../src/utils/seccionesAdmin.js';
 import { CUENTAS, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion } from './fixtures/cuentasPrueba.js';
 
 test.skip(!process.env.AUDITORIA, 'Auditoría completa: ejecutar con AUDITORIA=1');
@@ -53,10 +54,26 @@ const auditar = async (page, rol, pantalla, problemas) => {
   problemas.consola.length = 0; problemas.js.length = 0; problemas.red.length = 0;
 };
 
+// Solo la barra inferior visible (el menú lateral de computador está en el DOM pero oculto).
+const cerrarHojas = async (page) => { if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape'); };
+const irNav = async (page, texto) => { await cerrarHojas(page); await page.locator('.nav-item:visible', { hasText: texto }).first().click(); };
+// Inicio del Panel en celular: menús en tarjetas; se abre el que contiene el destino.
+const irPanel = async (page, destino) => {
+  await irNav(page, 'Inicio');
+  const grupo = SECCIONES_ADMIN.find((g) => g.titulo && g.items.some((i) => i.titulo === destino));
+  if (grupo && grupo.items.length > 1) {
+    await page.locator('.mn-tarjeta', { hasText: grupo.titulo }).click();
+    // Título exacto: la descripción de otra opción puede contener la misma palabra.
+    await page.getByRole('dialog').locator('.pn-item').filter({ has: page.locator('strong').getByText(destino, { exact: true }) }).first().click();
+  } else {
+    await page.locator('.mn-tarjeta', { hasText: destino }).first().click();
+  }
+};
+
 const recorrerNav = async (page, rol, problemas) => {
-  const secciones = (await page.locator('.nav-item').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
+  const secciones = (await page.locator('.nav-item:visible').allInnerTexts()).map((s) => s.trim()).filter(Boolean);
   for (const s of secciones) {
-    await page.locator('.nav-item', { hasText: s }).first().click();
+    await irNav(page, s);
     await auditar(page, rol, `nav: ${s}`, problemas);
   }
 };
@@ -66,11 +83,9 @@ test('super admin: menú, panel y secciones de gestión', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await auditar(page, 'super_admin', 'inicio', problemas);
   await recorrerNav(page, 'super_admin', problemas);
-  await page.locator('.nav-item', { hasText: 'Inicio' }).first().click();
-  const destinos = await page.locator('.pn-item strong').allInnerTexts();
+  const destinos = SECCIONES_ADMIN.filter((g) => g.titulo).flatMap((g) => g.items.map((i) => i.titulo));
   for (const destino of destinos) {
-    await page.locator('.nav-item', { hasText: 'Inicio' }).first().click();
-    await page.locator('.pn-item', { hasText: destino }).first().click();
+    await irPanel(page, destino);
     await auditar(page, 'super_admin', `panel: ${destino}`, problemas);
     if (destino === 'Tesorería') {
       for (const tab of ['Validar pagos', 'Resumen', 'Informes', 'Tarifas']) {
@@ -78,7 +93,7 @@ test('super admin: menú, panel y secciones de gestión', async ({ page }) => {
         await auditar(page, 'super_admin', `tesorería: ${tab}`, problemas);
       }
     }
-    if (destino === 'Usuarios y Cuentas') {
+    if (destino === 'Usuarios y cuentas') {
       for (const tab of ['Cuentas', 'Vincular', 'Altas y bajas']) {
         await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
         await auditar(page, 'super_admin', `usuarios: ${tab}`, problemas);

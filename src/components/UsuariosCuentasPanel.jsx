@@ -494,14 +494,16 @@ export default function UsuariosCuentasPanel({
                 Staff
               </button>
             )}
-            {/* Permisos individuales: antes solo en el engranaje (panel chico)
-                o escondidos en Sistema; ahora junto a las cuentas que afectan. */}
-            {esDueno && (
+          </div>
+          {/* Permisos individuales junto a las cuentas que afectan; fuera del
+              tablist porque abre otra vista, no es una pestaña. */}
+          {esDueno && (
+            <div className="uc-tabs uc-tabs-extra">
               <button type="button" className="uc-tab" onClick={() => setVistaAdmin('permisos')}>
                 <ShieldCheck size={14} aria-hidden="true" /> Permisos
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {(esAdmin || esSuperAdmin) && <SolicitudesJugadorAdmin onAprobada={recargarUsuariosAdmin} />}
           {(esAdmin || esSuperAdmin) && <SolicitudesBajaAdmin onAprobada={recargarUsuariosAdmin} />}

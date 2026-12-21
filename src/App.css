@@ -4403,7 +4403,7 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .pn-icono { width: 30px; height: 30px; flex-shrink: 0; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--pn-color, #0A84FF); color: #fff; }
 .pn-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .pn-texto strong { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; }
-.pn-texto small { font-size: 13px; color: #8E8E93; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-texto small { font-size: 13px; color: var(--texto-secundario); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pn-badge { flex-shrink: 0; min-width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; background: #FF3B30; color: #fff; font-weight: 700; font-size: 13px; border-radius: 11px; padding: 0 7px; box-sizing: border-box; }
 .pn-flecha { color: #C4C4C7; flex-shrink: 0; }
 @media (prefers-reduced-motion: reduce) { .pn-pendiente, .pn-pendiente:active { transition: none; transform: none; } }
@@ -5029,7 +5029,7 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 /* Panel → Exportar datos */
 .ex-panel { max-width: 860px; display: flex; flex-direction: column; gap: 18px; }
 .ex-paso { margin: 0; padding: 0; border: none; min-width: 0; }
-.ex-paso legend { margin: 0 4px 8px; padding: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.2px; text-transform: uppercase; color: #8E8E93; }
+.ex-paso legend { margin: 0 4px 8px; padding: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.2px; text-transform: uppercase; color: var(--texto-secundario); }
 .ex-opciones { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 10px; }
 .ex-opcion { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 14px; border-radius: 14px; border: 2px solid transparent; background: var(--blanco-tarjeta); box-shadow: 0 1px 2px rgba(0,0,0,0.04); color: var(--texto-principal); font-family: inherit; text-align: left; cursor: pointer; }
 .ex-opcion.activa { border-color: var(--azul-electrico); background: rgba(10, 132, 255, 0.06); }
@@ -5037,7 +5037,7 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .ex-opcion.activa .ex-opcion-icono { background: var(--azul-electrico); }
 .ex-opcion-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ex-opcion-texto strong { font-size: 16px; font-weight: 700; }
-.ex-opcion-texto small { font-size: 13px; color: #8E8E93; }
+.ex-opcion-texto small { font-size: 13px; color: var(--texto-secundario); }
 .ex-paso .bf-barra { margin: 0; }
 .ex-descargar { margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--blanco-tarjeta); box-shadow: 0 -2px 16px rgba(15, 23, 42, 0.08); }
 .ex-descargar strong { font-size: 20px; }
@@ -5376,3 +5376,74 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; text-align: left; }
 input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value, input[type="month"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.2em; }
 .form-group { min-width: 0; }
+
+/* Selector de archivo nativo con el estilo de botones de la app (todas las subidas). */
+input[type="file"] { max-width: 100%; font: inherit; font-size: 14px; color: var(--texto-secundario); }
+input[type="file"]::file-selector-button { font: inherit; font-size: 14px; font-weight: 800; margin-right: 10px; padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(0,122,255,0.25); background: rgba(0,122,255,0.08); color: var(--azul-electrico); cursor: pointer; }
+
+/* Avisos de Tesorería y Becas: antes sin estilo (botón del sistema). */
+.btn-notificar { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px; padding: 6px 12px; border: 1px solid rgba(0,122,255,0.25); border-radius: 999px; background: rgba(0,122,255,0.08); color: var(--azul-electrico); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+@media (pointer: coarse) { .btn-notificar { min-height: 40px; } }
+
+/* Por cobrar en celular: el conteo arriba y los dos avisos lado a lado. */
+@media (max-width: 600px) {
+  .tc-barra-lista { flex-wrap: wrap; }
+  .tc-barra-lista > span { flex-basis: 100%; }
+  .tc-barra-botones { width: 100%; flex-wrap: nowrap; }
+  .tc-barra-botones .btn-notificar { flex: 1 1 0; }
+}
+
+/* Inicio del Panel en computador: grupos en columnas sin huecos (Kiosco tiene una sola opción). */
+@media (min-width: 900px) {
+  .pn-grupos.pn-escritorio { display: block; columns: 3 300px; column-gap: 18px; }
+  .pn-escritorio .pn-grupo { break-inside: avoid; margin-bottom: 22px; }
+}
+
+/* Salud de los deportistas */
+.sd-ayuda { margin: 0 0 12px; font-size: 13px; color: var(--texto-secundario); }
+.sd-nombre { font-size: 15px; color: var(--texto-principal); }
+.sd-alergia { margin: 4px 0 0; font-size: 13px; color: #B00020; }
+.uc-resumen button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--azul-electrico); }
+
+/* Contraste AA (auditoría axe 2026-12-20): azul de texto más profundo sobre
+   fondo celeste, globos rojos con texto blanco a 5,6:1 y títulos de grupo
+   con el gris de texto secundario (antes #8E8E93, 2,9:1). */
+.btn-notificar, input[type="file"]::file-selector-button { color: #0058CC; }
+.ios-app-container[data-theme="dark"] .btn-notificar { color: var(--azul-electrico); }
+.uc-tab-n.alerta, .pn-badge, .bf-toggle-n, .pn-pendiente svg { background: #C62828; }
+.na-grupo, .pn-grupo-titulo { color: var(--texto-secundario); }
+.uc-tabs + .uc-tabs-extra { margin-top: -8px; }
+/* La X de la búsqueda: 28 px para tocarla sin errar (antes 22). */
+.bf-limpiar { width: 28px; height: 28px; right: 6px; }
+
+/* Encabezado compacto con sesión iniciada (opción B elegida el 2026-12-20):
+   barra azul delgada con el logo a la izquierda; deja ~60 px más de
+   contenido en el celular. Portada e inicio de sesión mantienen el logo
+   grande centrado. Los paneles flotantes se abren justo debajo (64 px). */
+.ios-header.ios-header-compacto {
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  min-height: 0 !important;
+  padding: 8px 14px !important;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+  border-bottom-left-radius: 18px;
+  border-bottom-right-radius: 18px;
+}
+.ios-header-compacto > .header-btn-zone:first-child { order: 2; min-width: 0; }
+.ios-header-compacto .logo-temporal { order: 1; justify-content: flex-start; padding: 0 !important; }
+.ios-header-compacto .header-btn-zone.right { order: 3; flex: 0 0 auto; min-width: 0; }
+.ios-header-compacto .home-header-brand { flex-direction: row; min-height: 0; justify-content: flex-start; gap: 10px; width: auto; }
+.ios-header-compacto .home-header-club-mark { width: auto; height: 30px; max-height: 30px; }
+.ios-header-compacto .home-header-subtitle { display: none; }
+@media (min-width: 1200px) {
+  .ios-header.ios-header-compacto { padding-left: 28px !important; padding-right: 28px !important; }
+}
+
+/* Teléfono: la barra reparte su ancho entre los botones, como la del admin.
+   Con 5 botones (staff) a 360 px pedía 352 px de 326 y "Citaciones" quedaba
+   cortado detrás del borde. */
+@media (max-width: 767px) {
+  .ios-bottom-nav { gap: 2px; padding-left: 4px; padding-right: 4px; }
+  .ios-bottom-nav .nav-item { flex: 1 1 0; min-width: 0; width: auto; }
+}

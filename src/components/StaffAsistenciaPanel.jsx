@@ -16,6 +16,7 @@ import { unicosSinMayusculas } from '../utils/texto';
 import { nombreCorto } from '../utils/texto';
 import FichaMedicaRapida from './FichaMedicaRapida';
 import { descargarExcel } from '../utils/exportarDeportistas';
+import { ordenarCategorias } from '../utils/informeDeuda';
 
 const ESTADO_COLOR = {
   presente: { bg: 'var(--verde-victoria)', bgSoft: 'rgba(52,199,89,0.10)' },
@@ -178,7 +179,7 @@ function StaffAsistenciaPanel({
 
   const [filtroResumenRama, setFiltroResumenRama] = useState('todas');
   const [filtroResumenCategoria, setFiltroResumenCategoria] = useState([]);
-  const categoriasResumen = useMemo(() => unicosSinMayusculas((todosJugadores || []).map((j) => j.categoria)).sort(), [todosJugadores]);
+  const categoriasResumen = useMemo(() => unicosSinMayusculas((todosJugadores || []).map((j) => j.categoria)).sort(ordenarCategorias), [todosJugadores]);
   const [filtroResumenProfesor, setFiltroResumenProfesor] = useState('');
   const [filtroResumenDesde, setFiltroResumenDesde] = useState('');
   const [filtroResumenHasta, setFiltroResumenHasta] = useState('');
@@ -201,7 +202,8 @@ function StaffAsistenciaPanel({
     setFiltroResumenHasta(iso(hasta));
   };
 
-  const nombreEntrenador = `${usuarioAutenticado?.nombres || ''} ${usuarioAutenticado?.apellido_paterno || ''}`.trim() || usuarioAutenticado?.correo || 'Staff';
+  // Mismo orden que el nombre de Mi Perfil: antes quedaba el correo como "a cargo" en cuentas con solo `nombre`.
+  const nombreEntrenador = usuarioAutenticado?.nombre || `${usuarioAutenticado?.nombres || ''} ${usuarioAutenticado?.apellido_paterno || ''}`.trim() || usuarioAutenticado?.correo || 'Staff';
 
   // Nómina real del club (todos los deportistas), independiente del roster
   // de un partido en vivo de Mesa de Control — antes "Pasar Lista" usaba el
@@ -253,7 +255,7 @@ function StaffAsistenciaPanel({
         .map((j) => String(j.categoria || '').trim())
         .filter(Boolean)
     );
-    return Array.from(setCategorias).sort((a, b) => a.localeCompare(b, 'es'));
+    return Array.from(setCategorias).sort(ordenarCategorias);
   }, [rosterConEstado, filtroRamaStaff]);
 
   const rosterFiltrado = useMemo(() => {
@@ -573,7 +575,7 @@ function StaffAsistenciaPanel({
                   Nómina: {filtroRamaStaff === 'todas' ? 'Todas las ramas' : filtroRamaStaff} · {categoriasSeleccionadas.length > 0 ? categoriasSeleccionadas.join(', ') : 'Todas las categorías'}
                 </h4>
                 <span style={{ fontSize: '11px', color: 'var(--texto-secundario)', fontWeight: '700' }}>
-                  Fecha: {fechaLista} · Horario: {horaInicio} - {horaFin} · A cargo: {nombreEntrenador}
+                  Fecha: {fechaLista.split('-').reverse().join('-')} · Horario: {horaInicio} - {horaFin} · A cargo: {nombreEntrenador}
                 </span>
               </div>
             </div>

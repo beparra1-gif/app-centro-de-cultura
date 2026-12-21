@@ -6,6 +6,7 @@ import * as api from '../api/client';
 
 import { coincideAlguna, mismoTexto, unicosSinMayusculas } from '../utils/texto';
 import BarraFiltros from './BarraFiltros';
+import { ordenarCategorias } from '../utils/informeDeuda';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 const LATERALIDAD_OPCIONES = [
   { value: '', label: 'Sin evaluar' },
@@ -59,7 +60,7 @@ function StaffEvaluacionPanel({
 
   const categoriasDisponibles = useMemo(() => {
     const base = (jugadoresAdmin || []).filter((j) => filtroRama === 'Todas' || mismoTexto(j.rama, filtroRama));
-    return unicosSinMayusculas(base.map((j) => j.categoria)).sort();
+    return unicosSinMayusculas(base.map((j) => j.categoria)).sort(ordenarCategorias);
   }, [jugadoresAdmin, filtroRama]);
 
   const jugadoresFiltrados = useMemo(() => {

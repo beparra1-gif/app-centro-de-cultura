@@ -6,6 +6,7 @@ import { estaActivo } from '../utils/estadoActivo';
 import { coincideAlguna, unicosSinMayusculas } from '../utils/texto';
 import { mensajeCodigoActivacion, telefonoParaWhatsApp } from '../utils/codigoActivacion';
 import BarraFiltros from './BarraFiltros';
+import { ordenarCategorias } from '../utils/informeDeuda';
 
 // Altas y bajas → "Cuentas sin activar": cuentas activas que aún no tienen
 // clave propia. Desde CLAVE_INICIAL_HASTA solo entran con un código del club,
@@ -55,7 +56,7 @@ export default function CuentasSinActivar({ jugadores = [], cuentas = [] }) {
       .sort((a, b) => `${a.cuenta.apellido_paterno || ''} ${a.cuenta.nombres || ''}`.localeCompare(`${b.cuenta.apellido_paterno || ''} ${b.cuenta.nombres || ''}`, 'es'));
   }, [datos, cuentas, jugadores]);
 
-  const categorias = useMemo(() => unicosSinMayusculas(filas.flatMap((f) => f.pupilos.map((p) => p.categoria))).sort(), [filas]);
+  const categorias = useMemo(() => unicosSinMayusculas(filas.flatMap((f) => f.pupilos.map((p) => p.categoria))).sort(ordenarCategorias), [filas]);
   const visibles = filas.filter((f) => (!soloApoderados || f.pupilos.length > 0)
     && (!categoria.length || f.pupilos.some((p) => coincideAlguna(categoria, p.categoria))));
 

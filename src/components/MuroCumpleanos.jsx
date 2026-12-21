@@ -69,7 +69,7 @@ export default function MuroCumpleanos() {
       {tira.length > 0 && (
         <>
           {!verTodos && <p className="mc-subtitulo">Próximos</p>}
-          <div className="mc-tira">
+          <div className="mc-tira" tabIndex={0} role="region" aria-label="Próximos cumpleaños">
             {tira.map((c) => (
               <div key={c.id} className={`mc-persona ${c.dia < diaHoy ? 'pasado' : ''}`}>
                 <FotoPersona foto={c.foto} nombre={c.nombre} size={88} rectangular />

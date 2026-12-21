@@ -33,7 +33,7 @@ function ModoSimplePanel({
 }) {
   const [vista, setVista] = useState('home');
   // Cada vista parte desde arriba (main conserva el scroll entre vistas).
-  const irA = (v) => { setVista(v); document.querySelector('main.ios-main')?.scrollTo(0, 0); };
+  const irA = (v) => { setVista(v); document.querySelector('main.ios-main')?.scrollTo({ top: 0, behavior: 'instant' }); };
   const pupilos = pupilosDisponibles.length ? pupilosDisponibles : (pupiloActivo ? [pupiloActivo] : []);
   const fichaActiva = pupilos.find((p) => p.rut === pupiloActivo?.rut) || pupilos[0] || null;
   const nombres = pupilos.map((p) => nombreDe(p).split(' ')[0]).join(', ');
