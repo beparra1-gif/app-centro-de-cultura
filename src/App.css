@@ -5371,3 +5371,8 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 .bf-toggle-n { min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 10px; background: #FF3B30; color: #fff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .bf-toggle:focus-visible { outline: 3px solid var(--azul-electrico); outline-offset: 2px; }
 @media (max-width: 600px) { .bf-toggle { display: inline-flex; } }
+
+/* Safari iOS da a los campos de fecha/hora un ancho propio que se sale de la tarjeta. */
+input[type="date"], input[type="time"], input[type="datetime-local"], input[type="month"] { -webkit-appearance: none; appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; text-align: left; }
+input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value, input[type="datetime-local"]::-webkit-date-and-time-value, input[type="month"]::-webkit-date-and-time-value { text-align: left; margin: 0; min-height: 1.2em; }
+.form-group { min-width: 0; }

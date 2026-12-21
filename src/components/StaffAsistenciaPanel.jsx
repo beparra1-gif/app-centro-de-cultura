@@ -3,11 +3,11 @@ import { useSwipeable } from 'react-swipeable';
 import {
   Save, Check, X, LayoutGrid, List, Search, QrCode, CalendarOff,
   Trash2, Pencil, ChevronDown, ChevronUp, Calendar, Loader2, Download,
+  ClipboardList,
 } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import * as api from '../api/client';
-import LogoAvatar from './LogoAvatar';
 import QrScanner from './QrScanner';
 import { hoyLocalISO } from '../utils/fechas';
 import FiltroCategorias from './FiltroCategorias';
@@ -512,7 +512,7 @@ function StaffAsistenciaPanel({
       {vistaStaff === 'asistencia' && (
         <div className="card" style={{ borderRadius: 'var(--radius-lg)' }}>
           <h4 className="form-subtitle" style={{ fontWeight: '900' }}>Configurar Entrenamiento</h4>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '10px' }} className="mb-15">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(140px, 100%), 1fr))', gap: '10px' }} className="mb-15">
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Rama</label>
               <select className="form-input" value={filtroRamaStaff} onChange={(e) => setFiltroRamaStaff(e.target.value)}>
@@ -565,7 +565,9 @@ function StaffAsistenciaPanel({
 
           <div className="staff-header-info mb-15" style={{ borderBottom: '1px solid rgba(0,0,0,0.05)', paddingBottom: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <LogoAvatar nombre={`${categoriasSeleccionadas.join(' / ') || 'Todas'} ${filtroRamaStaff}`} size={38} borderRadius="12px" />
+              <span aria-hidden="true" style={{ width: 38, height: 38, borderRadius: 12, flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,122,255,0.12)', color: 'var(--azul-electrico)' }}>
+                <ClipboardList size={20} />
+              </span>
               <div>
                 <h4 style={{ margin: '0 0 5px 0', color: 'var(--texto-heading)' }}>
                   Nómina: {filtroRamaStaff === 'todas' ? 'Todas las ramas' : filtroRamaStaff} · {categoriasSeleccionadas.length > 0 ? categoriasSeleccionadas.join(', ') : 'Todas las categorías'}
