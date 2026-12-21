@@ -5132,13 +5132,13 @@ button.sc-chip { border: 0; padding: 6px 12px; cursor: pointer; color: var(--tex
 
 /* ── Conócenos: portada para nuevos ingresos ── */
 .modo-conocenos .ios-header, .modo-conocenos .ios-bottom-nav { display: none; }
-.modo-conocenos .ios-main { padding-bottom: 0 !important; }
+.modo-conocenos .ios-main { padding-bottom: 0 !important; padding-top: 0 !important; }
 @media (min-width: 1200px) { .modo-conocenos { grid-template-columns: 1fr !important; } .modo-conocenos .ios-main, .modo-conocenos .local-preview-banner { grid-column: 1 !important; } }
 .cn { max-width: 760px; margin: 0 auto; padding-bottom: 96px; }
 .cn-hero { position: relative; margin: 0 -16px; padding: 0 22px 26px; background: #0b1d3a; color: #fff; text-align: center; border-radius: 0 0 28px 28px; overflow: hidden; }
-.cn-hero-foto { height: 170px; margin: 0 -22px; background: linear-gradient(135deg, #1f3be0, #0A84FF); background-size: cover; background-position: center; mask-image: linear-gradient(to bottom, #000 55%, transparent); -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); }
-.cn-hero-escudo { width: 108px; height: 108px; margin-top: -62px; border-radius: 50%; background: #fff; object-fit: contain; padding: 4px; position: relative; box-shadow: 0 0 0 4px #0b1d3a, 0 0 0 7px #0A84FF, 0 14px 30px rgba(0,0,0,0.4); animation: an-ventana 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
-.cn-hero h1 { margin: 16px 0 2px; font-size: 24px; font-weight: 800; color: #fff; line-height: 1.2; }
+.cn-hero-foto { height: calc(96px + env(safe-area-inset-top, 0px)); margin: 0 -22px; background: linear-gradient(135deg, #1f3be0, #0A84FF); background-size: cover; background-position: center; mask-image: linear-gradient(to bottom, #000 55%, transparent); -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent); }
+.cn-hero-escudo { width: 108px; height: 108px; margin-top: -54px; border-radius: 50%; background: #fff; object-fit: contain; padding: 4px; position: relative; box-shadow: 0 0 0 4px #0b1d3a, 0 0 0 7px #0A84FF, 0 14px 30px rgba(0,0,0,0.4); animation: an-ventana 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.cn-hero h1 { margin: 12px 0 2px; font-size: 24px; font-weight: 800; color: #fff; line-height: 1.2; }
 .cn-hero-sub { margin: 0; font-size: 14px; color: rgba(255,255,255,0.72); }
 .cn-hero-desc { margin: 12px auto 0; max-width: 460px; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.86); }
 .cn-cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; margin-top: 20px; }
