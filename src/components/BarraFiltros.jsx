@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Search, X } from 'lucide-react';
+import { Check, ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 
 // Barra compacta de filtros: una lupa que se expande al tocarla (el campo
 // existe siempre; colapsado mide lo que el ícono) y un botón por cada tipo de
@@ -103,9 +103,12 @@ export default function BarraFiltros({ busqueda, filtros = [], className = '' })
   const inputRef = useRef(null);
   const cerrar = useCallback(() => setAbierto(null), []);
   const visibles = filtros.filter((f) => f.opciones?.length > (f.multiple ? 0 : 1));
+  // En celular los filtros van plegados tras un solo botón "Filtros".
+  const [verFiltros, setVerFiltros] = useState(false);
+  const cambiados = visibles.filter((f) => (f.multiple ? f.valor.length > 0 : (f.porDefecto !== undefined && f.valor !== f.porDefecto))).length;
 
   return (
-    <div className={`bf-barra ${busqueda?.valor ? 'bf-con-texto' : ''} ${className}`}>
+    <div className={`bf-barra ${busqueda?.valor ? 'bf-con-texto' : ''} ${verFiltros ? 'bf-filtros-abiertos' : ''} ${className}`}>
       {busqueda && (
         <label className="bf-busqueda">
           <Search size={18} className="bf-lupa" aria-hidden="true" />
@@ -124,6 +127,12 @@ export default function BarraFiltros({ busqueda, filtros = [], className = '' })
             </button>
           )}
         </label>
+      )}
+      {visibles.length > 0 && (
+        <button type="button" className={`bf-toggle ${cambiados ? 'activo' : ''}`} aria-expanded={verFiltros} onClick={() => setVerFiltros((v) => !v)}>
+          <SlidersHorizontal size={16} aria-hidden="true" /> Filtros
+          {cambiados > 0 && <span className="bf-toggle-n" aria-label={`${cambiados} activos`}>{cambiados}</span>}
+        </button>
       )}
       <div className="bf-botones">
         {visibles.map((f) => {

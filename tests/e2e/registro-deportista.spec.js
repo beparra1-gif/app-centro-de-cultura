@@ -21,7 +21,7 @@ const campo = (page, etiqueta) => page.locator('.form-group', { has: page.locato
 const abrirRegistro = async (page) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: /^Registrar nuevo/ }).first().click();
+  await page.getByRole('button', { name: 'Registrar', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Deportista/ })).toHaveAttribute('aria-checked', 'true');
 };
 

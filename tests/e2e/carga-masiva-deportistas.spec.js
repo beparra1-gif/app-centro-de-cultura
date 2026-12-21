@@ -34,7 +34,7 @@ test('sube el CSV, revisa y crea deportistas con su apoderado y correo', async (
 
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: /Vincular apoderados/ }).click();
+  await page.getByRole('tab', { name: /^Vincular/ }).click();
   await page.getByRole('button', { name: /Carga masiva de deportistas/ }).click();
   await page.getByLabel('Subir planilla de deportistas').setInputFiles({ name: 'carga.csv', mimeType: 'text/csv', buffer: Buffer.from(`﻿${csv}`) });
   await page.getByRole('button', { name: 'Revisar' }).click();

@@ -57,6 +57,7 @@ import UsuariosCuentasPanel from './UsuariosCuentasPanel';
 import { CertificadosAdmin } from './Certificados';
 import ExportarDatosPanel from './ExportarDatosPanel';
 import AportesPanel from './AportesPanel';
+import MenusAdmin from './MenusAdmin';
 import BotonVolverAdmin from './BotonVolverAdmin';
 import { detectarPagosMalClasificados } from '../utils/pagosMalClasificados';
 import { construirCuentasQuePagan, normalizarRutTesoreria } from '../utils/tesoreriaCuentas';
@@ -2787,7 +2788,12 @@ function SuperAdminPanel({
                 ) : <p className="pn-al-dia">No hay pagos, solicitudes ni certificados esperando.</p>}
               </section>
             )}
-            <div className="pn-grupos">
+            {/* Celular: menús en tarjetas que abren una hoja. Computador (ya tiene menú lateral): todo desplegado. */}
+            <section className="pn-movil" aria-labelledby="pn-menus-titulo">
+              <h2 id="pn-menus-titulo" className="pn-titulo">Menús</h2>
+              <MenusAdmin grupos={grupos} badges={badges} badgeTxt={badgeTxt} onIr={ir} />
+            </section>
+            <div className="pn-grupos pn-escritorio">
               {grupos.map((g) => (
                 <section key={g.titulo} className="pn-grupo" aria-label={g.titulo} style={{ '--pn-color': g.color }}>
                   <h3 className="pn-grupo-titulo">{g.titulo}</h3>

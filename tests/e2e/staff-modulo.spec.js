@@ -18,7 +18,7 @@ test('super admin asigna categorías por rama a un entrenador desde la ventana',
   await page.setViewportSize({ width: 1280, height: 900 });
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: 'Staff', exact: true }).click();
+  await page.getByRole('tab', { name: 'Staff', exact: true }).click();
   const fila = page.getByRole('button', { name: /E2E Staff/i });
   await expect(fila).toContainText('Todas las ramas y categorías');
   await foto(page, '1-staff-por-entrenador');
@@ -48,15 +48,15 @@ test('super admin asigna categorías por rama a un entrenador desde la ventana',
 test('un admin sin "Gestión de Staff" no ve la pestaña', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await expect(page.getByRole('button', { name: /^Cuentas/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Staff', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /^Cuentas/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Staff', exact: true })).toHaveCount(0);
 });
 
 test('Muro: ficha del staff técnico con nivel y categorías agrupadas por rama', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: 'Staff', exact: true }).click();
+  await page.getByRole('tab', { name: 'Staff', exact: true }).click();
   await page.getByRole('button', { name: /E2E Staff/i }).click();
   const ventana = page.getByRole('dialog', { name: /E2E Staff/i });
   await ventana.getByLabel('Nivel de entrenador oficial').fill('Entrenador Nivel 2 FEB');

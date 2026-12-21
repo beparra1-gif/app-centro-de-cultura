@@ -79,7 +79,8 @@ test('borrar un pago desde la ficha (admin)', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E Pupilo');
-  await page.getByRole('button', { name: /Ver ficha/ }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Ver ficha' }).click();
   await page.getByRole('dialog').getByRole('tab', { name: /Pagos/ }).click();
   await page.getByRole('button', { name: /Borrar pago de Mayo 2026/ }).click();
   await page.getByRole('dialog', { name: 'Borrar pago' }).getByRole('button', { name: 'Borrar pago' }).click();

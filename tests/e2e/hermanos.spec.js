@@ -41,7 +41,8 @@ const grupos = async () => (await pool.query(
 
 const abrirFichaA = async (page) => {
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HermanoA');
-  await page.getByRole('button', { name: /Ver ficha/ }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Ver ficha' }).click();
   await page.getByRole('dialog').getByRole('tab', { name: /Apoderado y hermanos/ }).click();
 };
 
@@ -73,7 +74,7 @@ test('al asignar apoderado a uno, pregunta antes de dárselo a sus hermanos', as
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HermanoA');
   // "Asignar apoderado" vive en el menú "Configurar" de la fila.
-  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
   await page.getByRole('menuitem', { name: 'Asignar apoderado' }).click();
   const select = page.locator('select').filter({ has: page.locator('option', { hasText: 'E2E Apoderado' }) }).first();
   const valor = await select.locator('option', { hasText: 'E2E Apoderado' }).first().getAttribute('value');

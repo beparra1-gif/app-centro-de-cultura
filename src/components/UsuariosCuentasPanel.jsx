@@ -1,18 +1,16 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Eye, History, Link2, Lock, Megaphone, Pencil, Plus, Settings, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { Eye, Link2, Lock, MoreHorizontal, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import VincularApoderadosPanel from './VincularApoderadosPanel';
 import RevisionPadronPanel from './RevisionPadronPanel';
 import StaffCategoriasPanel from './StaffCategoriasPanel';
-import AvisoWhatsappLista from './AvisoWhatsappLista';
 import ImportarJugadoresPlanilla from './ImportarJugadoresPlanilla';
 import BarraFiltros from './BarraFiltros';
 import BotonVolverAdmin from './BotonVolverAdmin';
 import { cambioDeEstado, estaActivo } from '../utils/estadoActivo';
-import { listadoDeportistas } from '../utils/exportarDeportistas';
 import { hoyLocalISO } from '../utils/fechas';
 import { hermanosDe } from '../utils/hermanos';
 import { ordenarPersonas, opcionesOrdenMenu } from '../utils/ordenarPersonas';
@@ -276,21 +274,6 @@ export default function UsuariosCuentasPanel({
     });
   };
 
-  const [avisoWsp, setAvisoWsp] = useState(null);
-  // Un destinatario por teléfono de apoderado (hermanos juntos); sin cuenta
-  // de apoderado o con la cuenta inactiva no se incluye.
-  const destinatariosApoderados = (lista) => {
-    const porTelefono = new Map();
-    listadoDeportistas(lista.map((u) => u.raw), cuentasAdminTodas || []).filas.forEach((f) => {
-      if (!f.telApoderado || f.estadoCuenta === 'Inactiva') return;
-      const clave = f.telApoderado.replace(/\D/g, '');
-      const previo = porTelefono.get(clave);
-      porTelefono.set(clave, previo
-        ? { ...previo, detalle: `${previo.detalle}, ${f.nombres} (${f.categoria})` }
-        : { clave, nombre: f.apoderado, telefono: f.telApoderado, detalle: `${f.nombres} (${f.categoria})` });
-    });
-    return [...porTelefono.values()];
-  };
   const barraSeleccionUsuarios = (lista) => {
     if (!(esAdmin || esSuperAdmin) || lista.length === 0) return null;
     const elegidos = lista.filter((u) => seleccionUsuarios.has(u.id));
@@ -339,17 +322,12 @@ export default function UsuariosCuentasPanel({
     return (
       <div
         key={u.id}
-        className="card"
-        style={{
-          marginBottom: '10px',
-          borderLeft: `4px solid ${sinApoderado ? 'var(--rojo-alerta)' : (u.tipo === 'jugador' ? 'var(--azul-electrico)' : '#FF9500')}`,
-          borderRadius: 'var(--radius-lg)',
-          background: sinApoderado ? 'rgba(255,59,48,0.05)' : undefined,
-        }}
+        className={`uc-fila ${sinApoderado ? 'sin-apoderado' : ''}`}
+        style={{ '--uc-color': sinApoderado ? 'var(--rojo-alerta)' : (u.tipo === 'jugador' ? 'var(--azul-electrico)' : '#FF9500') }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="uc-fila-cuerpo">
+          <div className="uc-fila-info">
+            <div className="uc-fila-titulo">
               {(esAdmin || esSuperAdmin) && (
                 <input
                   type="checkbox"
@@ -366,35 +344,28 @@ export default function UsuariosCuentasPanel({
               <button type="button" className="fp-nombre-link" onClick={() => setFichaPersona({ tipo: u.tipo, raw: u.raw })} title="Ver ficha completa">
                 {u.nombre}
               </button>
-              <span style={{ fontSize: '10px', fontWeight: '800', padding: '3px 8px', borderRadius: 'var(--radius-pill)', color: esIncompleta ? '#8A4B00' : '#1c7a3d', background: esIncompleta ? 'rgba(255,149,0,0.14)' : 'rgba(52,199,89,0.14)' }}>
-                {esIncompleta ? 'Incompleta' : 'Completa'}
-              </span>
-              {sinApoderado && (
-                <span style={{ fontSize: '10px', fontWeight: '800', padding: '3px 8px', borderRadius: 'var(--radius-pill)', color: '#b00020', background: 'rgba(255,59,48,0.12)' }}>
-                  Sin apoderado
-                </span>
-              )}
+              {esIncompleta && <span className="uc-chip naranjo">Incompleta</span>}
+              {sinApoderado && <span className="uc-chip rojo">Sin apoderado</span>}
               {!estaActivo(u.raw) && <span className="tc-perfil alerta">{String(u.raw.estado || 'Inactivo').toUpperCase()}</span>}
             </div>
-            <div className="text-caption">
+            <div className="uc-fila-detalle">
               {u.tipo === 'jugador'
                 ? `${u.raw.rut_jugador || '-'} · ${u.raw.rama || 'Sin rama'} · ${u.raw.categoria || 'Sin categoría'}`
                 : `${u.raw.correo || '-'} · ${u.raw.rut || '-'} · ${(u.raw.rol || 'sin rol').toUpperCase()}`}
             </div>
           </div>
           <div className="uc-acciones">
-            <button type="button" className="btn-secondary" style={{ width: 'auto' }} onClick={() => setFichaPersona({ tipo: u.tipo, raw: u.raw })}>
-              <Eye size={13} /> Ver ficha
-            </button>
-            {/* Un solo botón con menú: la fila de 5 botones se deformaba en pantallas chicas. */}
+            {/* Un solo botón de opciones: ver ficha, modificar, código, borrar. */}
             <button
               type="button"
-              className="btn-modificar"
+              className="uc-opciones"
               aria-haspopup="menu"
               aria-expanded={menuAccionesId === u.id}
+              aria-label={`Opciones de ${u.nombre}`}
+              title="Opciones"
               onClick={() => setMenuAccionesId(menuAccionesId === u.id ? null : u.id)}
             >
-              <Settings size={13} /> Configurar
+              <MoreHorizontal size={20} aria-hidden="true" />
             </button>
             {/* Portal: dentro del listado el menú quedaba recortado/tapado por la tarjeta siguiente. */}
             {menuAccionesId === u.id && createPortal(
@@ -415,7 +386,10 @@ export default function UsuariosCuentasPanel({
                       </select>
                     </label>
                   )}
-                  <button type="button" role="menuitem" autoFocus onClick={() => { setMenuAccionesId(null); iniciarEdicion(u); }}>
+                  <button type="button" role="menuitem" autoFocus onClick={() => { setMenuAccionesId(null); setFichaPersona({ tipo: u.tipo, raw: u.raw }); }}>
+                    <Eye size={15} /> Ver ficha
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setMenuAccionesId(null); iniciarEdicion(u); }}>
                     <Pencil size={15} /> Modificar datos
                   </button>
                   {sinApoderado && (
@@ -498,52 +472,46 @@ export default function UsuariosCuentasPanel({
               <Plus size={15} /> Registrar
             </button>
           </div>
-          <p className="uc-ayuda">
-            <b>Deportistas</b>: fichas deportivas. <b>Cuentas</b>: quienes ingresan a la app (apoderados, socios, staff y admins). Toca un nombre para ver su ficha completa.
-          </p>
 
-          <div className="tesoreria-tabs-wrap"><div className="segment-control tesoreria-tabs" role="group" aria-label="Secciones de Usuarios y Cuentas" style={{ gap: '6px' }}>
-            <button type="button" className={`segment-btn ${vistaUsuarios === 'deportistas' ? 'active' : ''}`} onClick={() => setVistaUsuarios('deportistas')}>
-              <Users size={14} /> Deportistas ({jugadoresAdminTodos.length})
+          <div className="uc-tabs" role="tablist" aria-label="Secciones de Usuarios y Cuentas">
+            <button type="button" role="tab" aria-selected={vistaUsuarios === 'deportistas'} className={`uc-tab ${vistaUsuarios === 'deportistas' ? 'active' : ''}`} onClick={() => setVistaUsuarios('deportistas')}>
+              Deportistas <span className="uc-tab-n">{jugadoresAdminTodos.length}</span>
             </button>
-            <button type="button" className={`segment-btn ${vistaUsuarios === 'cuentas' ? 'active' : ''}`} onClick={() => setVistaUsuarios('cuentas')}>
-              <User size={14} /> Cuentas ({cuentasAdminTodas.length})
+            <button type="button" role="tab" aria-selected={vistaUsuarios === 'cuentas'} className={`uc-tab ${vistaUsuarios === 'cuentas' ? 'active' : ''}`} onClick={() => setVistaUsuarios('cuentas')}>
+              Cuentas <span className="uc-tab-n">{cuentasAdminTodas.length}</span>
             </button>
-            <button type="button" className={`segment-btn ${vistaUsuarios === 'vincular' ? 'active' : ''}`} onClick={() => setVistaUsuarios('vincular')}>
-              <Link2 size={14} /> Vincular apoderados
-              {jugadoresSinApoderado.filter(estaActivo).length > 0 && <span className="tesoreria-tab-badge">{jugadoresSinApoderado.filter(estaActivo).length}</span>}
+            <button type="button" role="tab" aria-selected={vistaUsuarios === 'vincular'} className={`uc-tab ${vistaUsuarios === 'vincular' ? 'active' : ''}`} onClick={() => setVistaUsuarios('vincular')}>
+              Vincular
+              {jugadoresSinApoderado.filter(estaActivo).length > 0 && <span className="uc-tab-n alerta" aria-label={`${jugadoresSinApoderado.filter(estaActivo).length} sin apoderado`}>{jugadoresSinApoderado.filter(estaActivo).length}</span>}
             </button>
             {(esAdmin || esSuperAdmin) && (
-              <button type="button" className={`segment-btn ${vistaUsuarios === 'padron' ? 'active' : ''}`} onClick={() => setVistaUsuarios('padron')}>
-                <History size={14} /> Altas y bajas
+              <button type="button" role="tab" aria-selected={vistaUsuarios === 'padron'} className={`uc-tab ${vistaUsuarios === 'padron' ? 'active' : ''}`} onClick={() => setVistaUsuarios('padron')}>
+                Altas y bajas
               </button>
             )}
             {puedeGestionarStaff && (
-              <button type="button" className={`segment-btn ${vistaUsuarios === 'staff' ? 'active' : ''}`} onClick={() => setVistaUsuarios('staff')}>
-                <Users size={14} /> Staff
+              <button type="button" role="tab" aria-selected={vistaUsuarios === 'staff'} className={`uc-tab ${vistaUsuarios === 'staff' ? 'active' : ''}`} onClick={() => setVistaUsuarios('staff')}>
+                Staff
               </button>
             )}
-            <button type="button" className={`segment-btn ${vistaUsuarios === 'registrar' ? 'active' : ''}`} onClick={() => setVistaUsuarios('registrar')}>
-              <Plus size={14} /> Registrar nuevo
-            </button>
             {/* Permisos individuales: antes solo en el engranaje (panel chico)
                 o escondidos en Sistema; ahora junto a las cuentas que afectan. */}
             {esDueno && (
-              <button type="button" className="segment-btn" onClick={() => setVistaAdmin('permisos')}>
-                <ShieldCheck size={14} /> Permisos
+              <button type="button" className="uc-tab" onClick={() => setVistaAdmin('permisos')}>
+                <ShieldCheck size={14} aria-hidden="true" /> Permisos
               </button>
             )}
-          </div></div>
+          </div>
 
           {(esAdmin || esSuperAdmin) && <SolicitudesJugadorAdmin onAprobada={recargarUsuariosAdmin} />}
           {(esAdmin || esSuperAdmin) && <SolicitudesBajaAdmin onAprobada={recargarUsuariosAdmin} />}
 
           {vistaUsuarios === 'deportistas' && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginBottom: '12px' }}>
-                <div className="admin-stat-pill verde"><span>Completos</span><h2>{jugadoresAdminTodos.length - jugadoresIncompletos.length}</h2></div>
-                <div className="admin-stat-pill" style={{ background: 'rgba(255,149,0,0.1)' }}><span>Incompletos</span><h2 style={{ color: '#8A4B00' }}>{jugadoresIncompletos.length}</h2></div>
-                <div className="admin-stat-pill rojo"><span>Sin apoderado</span><h2>{jugadoresSinApoderado.length}</h2></div>
+              <div className="uc-resumen">
+                <div className="verde"><strong>{jugadoresAdminTodos.length - jugadoresIncompletos.length}</strong><span>Completos</span></div>
+                <div className="naranjo"><strong>{jugadoresIncompletos.length}</strong><span>Incompletos</span></div>
+                <button type="button" className="rojo" onClick={() => setFiltroApoderadoJugadores('sin')} aria-label={`${jugadoresSinApoderado.length} sin apoderado: mostrar solo esos`}><strong>{jugadoresSinApoderado.length}</strong><span>Sin apoderado</span></button>
               </div>
 
               <div className="card">
@@ -560,15 +528,10 @@ export default function UsuariosCuentasPanel({
 
                 <div className="filter-chips">
                   <span className="uc-conteo">{deportistasFiltrados.length} {deportistasFiltrados.length === 1 ? 'deportista' : 'deportistas'}</span>
-                  {(esAdmin || esSuperAdmin) && (
-                    <button type="button" className="btn-secondary tc-btn" disabled={!deportistasFiltrados.length} onClick={() => setAvisoWsp({ titulo: `WhatsApp a apoderados (${deportistasFiltrados.length} deportistas)`, destinatarios: destinatariosApoderados(deportistasFiltrados) })}>
-                      <Megaphone size={13} /> WhatsApp apoderados
-                    </button>
-                  )}
                 </div>
 
                 {barraSeleccionUsuarios(deportistasFiltrados)}
-                <div style={{ marginTop: '12px', maxHeight: '420px', overflowY: 'auto' }}>
+                <div className="uc-lista">
                   {deportistasFiltrados.length === 0 && (
                     <p className="text-muted" style={{ fontStyle: 'italic' }}>No hay deportistas con los filtros actuales.</p>
                   )}
@@ -579,10 +542,10 @@ export default function UsuariosCuentasPanel({
           )}
           {vistaUsuarios === 'cuentas' && (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginBottom: '12px' }}>
-                <div className="admin-stat-pill verde"><span>Completas</span><h2>{cuentasAdminTodas.length - cuentasIncompletas.length}</h2></div>
-                <div className="admin-stat-pill" style={{ background: 'rgba(255,149,0,0.1)' }}><span>Incompletas</span><h2 style={{ color: '#8A4B00' }}>{cuentasIncompletas.length}</h2></div>
-                <div className="admin-stat-pill azul"><span>Total</span><h2>{cuentasAdminTodas.length}</h2></div>
+              <div className="uc-resumen">
+                <div className="verde"><strong>{cuentasAdminTodas.length - cuentasIncompletas.length}</strong><span>Completas</span></div>
+                <div className="naranjo"><strong>{cuentasIncompletas.length}</strong><span>Incompletas</span></div>
+                <div className="azul"><strong>{cuentasAdminTodas.length}</strong><span>Total</span></div>
               </div>
 
               <div className="card">
@@ -597,17 +560,9 @@ export default function UsuariosCuentasPanel({
 
                 <div className="filter-chips">
                   <span className="uc-conteo">{cuentasUsuariosFiltradas.length} {cuentasUsuariosFiltradas.length === 1 ? 'cuenta' : 'cuentas'}</span>
-                  {(esAdmin || esSuperAdmin) && (
-                    <button type="button" className="btn-secondary tc-btn" disabled={!cuentasUsuariosFiltradas.length} onClick={() => setAvisoWsp({
-                      titulo: `WhatsApp a ${cuentasUsuariosFiltradas.length} cuentas`,
-                      destinatarios: cuentasUsuariosFiltradas.map((u) => ({ clave: u.id, nombre: u.nombre, telefono: u.raw.telefono ? `${u.raw.prefijo_tel || '+56'} ${u.raw.telefono}` : '', detalle: u.raw.perfil_principal || u.raw.rol || '' })),
-                    })}>
-                      <Megaphone size={13} /> WhatsApp
-                    </button>
-                  )}
                 </div>
                 {barraSeleccionUsuarios(cuentasUsuariosFiltradas)}
-                <div style={{ marginTop: '12px', maxHeight: '420px', overflowY: 'auto' }}>
+                <div className="uc-lista">
                   {cuentasUsuariosFiltradas.length === 0 && (
                     <p className="text-muted" style={{ fontStyle: 'italic' }}>No hay cuentas con los filtros actuales.</p>
                   )}
@@ -650,7 +605,6 @@ export default function UsuariosCuentasPanel({
         </div>
       )}
 
-      {avisoWsp && <AvisoWhatsappLista titulo={avisoWsp.titulo} destinatarios={avisoWsp.destinatarios} onCerrar={() => setAvisoWsp(null)} />}
     </>
   );
 }

@@ -1,12 +1,13 @@
 import {
   Activity, AlertTriangle, Bell, BookOpen, CalendarClock, CreditCard, FileText, History, IdCard,
   Image, LayoutDashboard, LayoutGrid, ListChecks, Megaphone, ShieldCheck, Stethoscope,
-  Trophy, UserPlus, Users, Info, DatabaseBackup, Download, HandHeart,
+  Trophy, UserPlus, Users, Info, DatabaseBackup, Download, HandHeart, Wallet, ShoppingBag, Settings,
 } from 'lucide-react';
 
 // Menú único de admin/super admin: lo usan la barra (sidebar en computador,
 // 5 botones + "Más" en celular) y el Inicio del Panel. Cada destino es una
 // pestaña del Panel (vista) o una pantalla hermana (pantalla).
+// Icon del grupo: su tarjeta de menú en el Inicio del Panel (MenusAdmin.jsx).
 // color: el del ícono (estilo iOS) en Inicio y en "Más". corto: etiqueta en la barra. movil: aparece fijo en la barra inferior del celular; el resto va en "Más".
 export const SECCIONES_ADMIN = [
   {
@@ -18,15 +19,26 @@ export const SECCIONES_ADMIN = [
     ],
   },
   {
-    titulo: 'Finanzas',
+    titulo: 'Gestión de cuentas',
+    Icon: Wallet, // menú principal en el Inicio del Panel
     color: '#34C759',
     items: [
       { vista: 'pagos', titulo: 'Tesorería', Icon: CreditCard, movil: true, desc: 'Por cobrar, validar pagos, informes y becas' },
+      { vista: 'usuarios', titulo: 'Usuarios y cuentas', corto: 'Usuarios', Icon: Users, movil: true, desc: 'Fichas, cuentas, perfiles y apoderados' },
+      { vista: 'certificados', titulo: 'Certificados', Icon: FileText, desc: 'Solicitudes, emisión con QR y firmas' },
+    ],
+  },
+  {
+    titulo: 'Kiosco',
+    Icon: ShoppingBag, // menú principal en el Inicio del Panel
+    color: '#FFCC00',
+    items: [
       { pantalla: 'kiosco', titulo: 'Kiosco', Icon: LayoutGrid, permiso: 'kiosco', desc: 'Ventas, fiado y egresos' },
     ],
   },
   {
     titulo: 'Deportistas',
+    Icon: IdCard, // menú principal en el Inicio del Panel
     color: '#FF9500',
     items: [
       { pantalla: 'jugador', titulo: 'Fichas deportivas', Icon: IdCard, desc: 'Perfil, tarjeta y evaluaciones' },
@@ -37,15 +49,8 @@ export const SECCIONES_ADMIN = [
     ],
   },
   {
-    titulo: 'Personas',
-    color: '#007AFF',
-    items: [
-      { vista: 'usuarios', titulo: 'Usuarios y cuentas', corto: 'Usuarios', Icon: Users, movil: true, desc: 'Fichas, cuentas, perfiles y apoderados' },
-      { vista: 'certificados', titulo: 'Certificados', Icon: FileText, desc: 'Solicitudes, emisión con QR y firmas' },
-    ],
-  },
-  {
     titulo: 'Competencia',
+    Icon: Trophy, // menú principal en el Inicio del Panel
     color: '#5856D6',
     items: [
       { pantalla: 'torneos', titulo: 'Torneos', Icon: Trophy, desc: 'Fixture, llaves y equipos' },
@@ -55,6 +60,7 @@ export const SECCIONES_ADMIN = [
   },
   {
     titulo: 'Comunicación',
+    Icon: Megaphone, // menú principal en el Inicio del Panel
     color: '#FF2D55',
     items: [
       { vista: 'publicar', titulo: 'Publicar en el Muro', Icon: Megaphone, desc: 'Avisos, noticias y encuestas' },
@@ -66,6 +72,7 @@ export const SECCIONES_ADMIN = [
   },
   {
     titulo: 'Sistema',
+    Icon: Settings, // menú principal en el Inicio del Panel
     color: '#8E8E93',
     items: [
       { vista: 'exportar', titulo: 'Exportar datos', Icon: Download, desc: 'Deportistas o cuentas en Excel o PDF' },

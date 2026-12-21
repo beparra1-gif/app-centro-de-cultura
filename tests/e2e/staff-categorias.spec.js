@@ -53,7 +53,7 @@ const corto = (j) => `${j.nombres.split(' ')[0]} ${j.apellido}`;
 test('super admin asigna SUB-13 masculino a un staff desde Usuarios y Cuentas → Staff', async ({ page, request }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: 'Staff', exact: true }).click();
+  await page.getByRole('tab', { name: 'Staff', exact: true }).click();
   await page.getByRole('button', { name: /E2E Staff/i }).click();
   const ventana = page.getByRole('dialog', { name: /E2E Staff/i });
   await ventana.getByLabel('SUB-13 Masculina', { exact: true }).check();

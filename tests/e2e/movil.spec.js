@@ -1,3 +1,4 @@
+import { seccionesAdmin } from '../../src/utils/seccionesAdmin.js';
 // Recorrido en teléfono real (360×740, táctil, isMobile) por rol: captura de
 // cada pantalla y métricas de lo que se rompe en celular — elementos que se
 // salen del ancho, botones demasiado pequeños para el dedo, modales que no
@@ -108,7 +109,14 @@ const paso = async (nombre, fn) => {
 const tocarNav = (page, texto) => page.locator('.nav-item', { hasText: texto }).first().tap();
 const irPanel = async (page, destino) => {
   await tocarNav(page, 'Inicio');
-  await page.locator('.pn-item', { hasText: destino }).first().tap();
+  // En el celular el Inicio muestra menús en tarjetas: se abre el que contiene el destino.
+  const grupo = seccionesAdmin.find((g) => g.titulo && g.items.some((i) => i.titulo === destino || i.desc === destino));
+  if (grupo && grupo.items.length > 1) {
+    await page.locator('.mn-tarjeta', { hasText: grupo.titulo }).tap();
+    await page.getByRole('dialog').locator('.pn-item', { hasText: destino }).first().tap();
+  } else {
+    await page.locator('.mn-tarjeta', { hasText: grupo ? grupo.titulo : destino }).first().tap();
+  }
 };
 
 test('super admin en teléfono', async ({ page }) => {
@@ -161,10 +169,10 @@ test('super admin en teléfono', async ({ page }) => {
     await capturar(page, 'sa', 'usr-editar-deportista', errores);
     await page.getByRole('dialog').getByRole('button', { name: /Cancelar|Cerrar/ }).first().tap();
   });
-  for (const tab of ['Cuentas', 'Vincular apoderados', 'Registrar nuevo', 'Permisos']) {
+  for (const tab of ['Cuentas', 'Vincular', 'Altas y bajas']) {
     await paso(`usr ${tab}`, async () => {
       await irPanel(page, 'Usuarios y Cuentas');
-      await page.getByRole('button', { name: new RegExp(`^${tab}`) }).first().tap();
+      await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().tap();
       await capturar(page, 'sa', `usr-${tab}`, errores);
       if (tab === 'Cuentas') {
         await page.getByPlaceholder(/Nombre, RUT/).first().fill('E2E SocioApoderado');
@@ -178,7 +186,7 @@ test('super admin en teléfono', async ({ page }) => {
     });
   }
   await paso('respaldos', async () => { await irPanel(page, 'Respaldos'); await capturar(page, 'sa', 'respaldos', errores); });
-  const destinos = await (async () => { await tocarNav(page, 'Inicio'); return page.locator('.pn-item strong').allInnerTexts(); })();
+  const destinos = await (async () => { await tocarNav(page, 'Inicio'); return seccionesAdmin.filter((g) => g.titulo).flatMap((g) => g.items.map((i) => i.titulo)); })();
   for (const d of destinos.filter((x) => !['Tesorería', 'Usuarios y cuentas', 'Respaldos'].includes(x))) {
     await paso(`panel ${d}`, async () => { await irPanel(page, d); await capturar(page, 'sa', `panel-${d}`, errores); });
   }

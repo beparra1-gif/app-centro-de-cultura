@@ -14,9 +14,9 @@ const esSocio = async () => (await pool.query('SELECT es_socio, rol FROM cuentas
 
 const editarSocio = async (page, marcar) => {
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: /^Cuentas/ }).click();
+  await page.getByRole('tab', { name: /^Cuentas/ }).click();
   await page.getByPlaceholder('Nombre, correo, RUT o rol').fill('E2E Socio');
-  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
   await page.getByRole('menuitem', { name: 'Modificar datos' }).click();
   const editor = page.getByRole('dialog', { name: 'Editar cuenta' });
   const casilla = editor.getByLabel('Socio activo del club (paga cuota de socio)');

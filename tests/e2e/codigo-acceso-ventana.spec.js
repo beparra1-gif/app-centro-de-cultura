@@ -14,10 +14,10 @@ test.afterAll(async () => { await limpiarDatosPrueba(pool); await pool.end(); })
 test('la ventana del código de acceso se ve completa en el teléfono', async ({ page }) => {
   await pool.query("UPDATE cuentas SET telefono = '983931753', prefijo_tel = '+56' WHERE rut = $1", [CUENTAS.apoderado.rut]);
   await iniciarSesion(page, CUENTAS.super_admin.rut);
-  await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: /^Cuentas/ }).click();
+  await page.locator('.nav-item:visible', { hasText: 'Usuarios' }).first().click();
+  await page.getByRole('tab', { name: /^Cuentas/ }).click();
   await page.getByPlaceholder('Nombre, correo, RUT o rol').fill('E2E Apoderado');
-  await page.getByRole('button', { name: 'Configurar' }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
   await page.getByRole('menuitem', { name: /Código de acceso/ }).click();
 
   const ventana = page.getByRole('dialog', { name: 'Código de acceso' });

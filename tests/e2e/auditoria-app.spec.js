@@ -79,8 +79,8 @@ test('super admin: menú, panel y secciones de gestión', async ({ page }) => {
       }
     }
     if (destino === 'Usuarios y Cuentas') {
-      for (const tab of ['Cuentas', 'Vincular apoderados', 'Registrar nuevo']) {
-        await page.getByRole('button', { name: new RegExp(`^${tab}`) }).first().click();
+      for (const tab of ['Cuentas', 'Vincular', 'Altas y bajas']) {
+        await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
         await auditar(page, 'super_admin', `usuarios: ${tab}`, problemas);
       }
     }

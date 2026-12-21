@@ -44,7 +44,8 @@ test('el admin vincula a los dos padres desde la ficha de la cuenta', async ({ p
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   // Ficha de la hija → su apoderada (la madre) → pestaña Pupilos.
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HijoSocio');
-  await page.getByRole('button', { name: /Ver ficha/ }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Ver ficha' }).click();
   const ficha = page.getByRole('dialog');
   await ficha.getByRole('tab', { name: /Apoderado/ }).click();
   await ficha.getByRole('button', { name: /E2E SocioApoderado/i }).click();
@@ -81,7 +82,8 @@ test('la ficha de la cuenta muestra la cuota de socio de ambos padres', async ({
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
   await page.getByPlaceholder('Nombre, RUT, rama o categoría').fill('E2E HijoSocio');
-  await page.getByRole('button', { name: /Ver ficha/ }).first().click();
+  await page.getByRole('button', { name: /^Opciones de/ }).first().click();
+  await page.getByRole('menuitem', { name: 'Ver ficha' }).click();
   const ficha = page.getByRole('dialog');
   await ficha.getByRole('tab', { name: /Apoderado/ }).click();
   await ficha.getByRole('button', { name: /E2E SocioApoderado/i }).click();

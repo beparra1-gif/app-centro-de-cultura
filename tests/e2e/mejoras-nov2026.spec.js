@@ -69,7 +69,7 @@ test('los cumpleaños no salen en el Panel (solo en el Muro)', async ({ page }) 
 test('agrupar hermanos a mano: nada se agrupa solo, el admin marca y agrupa', async ({ page }) => {
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Usuarios y Cuentas' }).first().click();
-  await page.getByRole('button', { name: /Vincular apoderados/ }).click();
+  await page.getByRole('tab', { name: /^Vincular/ }).click();
   // Mismos apellidos y teléfono, pero no hay sugerencias automáticas.
   await expect(page.getByText(/Posibles hermanos/)).toHaveCount(0);
   await page.getByRole('button', { name: /Agrupar hermanos sin apoderado/ }).click();

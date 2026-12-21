@@ -42,6 +42,8 @@ export const setCambioClaveRequeridoHandler = (handler) => {
 // (credenciales/clave actual incorrecta), no como sesión vencida — no deben
 // disparar el logout automático.
 const AUTH_ENDPOINTS_SIN_AUTOLOGOUT = ['/auth/login', '/auth/change-password', '/auth/solicitar-codigo', '/auth/canjear-codigo'];
+// Rutas de sistema que validan ADMIN_SYNC_TOKEN (no la sesión): su 401 es "token de sistema incorrecto".
+const RUTAS_TOKEN_SISTEMA = ['/admin/sync-sheets', '/admin/ops-status', '/admin/backup-', '/admin/data-quality', '/admin/jugadores-rut-conflicts', '/admin/backfill-rut-apoderado'];
 
 const apiFetch = async (url, options = {}) => {
   const teniaToken = Boolean(authToken);
@@ -54,7 +56,7 @@ const apiFetch = async (url, options = {}) => {
   // Solo forzar logout si había un token real que el servidor rechazó
   // (sesión vencida/inválida). Roles sin token propio (visita/demo local)
   // reciben 401 esperado en endpoints protegidos y no deben ser expulsados.
-  const esEndpointAuth = AUTH_ENDPOINTS_SIN_AUTOLOGOUT.some((path) => url.includes(path));
+  const esEndpointAuth = [...AUTH_ENDPOINTS_SIN_AUTOLOGOUT, ...RUTAS_TOKEN_SISTEMA].some((path) => url.includes(path));
   if (response.status === 401 && teniaToken && !esEndpointAuth && onUnauthorized) {
     onUnauthorized();
   }
