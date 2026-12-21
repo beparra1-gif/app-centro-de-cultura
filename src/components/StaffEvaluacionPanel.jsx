@@ -5,7 +5,7 @@ import { showToast } from '../utils/toast';
 import * as api from '../api/client';
 
 import { coincideAlguna, mismoTexto, unicosSinMayusculas } from '../utils/texto';
-import FiltroCategorias from './FiltroCategorias';
+import BarraFiltros from './BarraFiltros';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 const LATERALIDAD_OPCIONES = [
   { value: '', label: 'Sin evaluar' },
@@ -170,23 +170,12 @@ function StaffEvaluacionPanel({
     <div className="mt-20 fade-in">
       <div className="card mb-15">
         <h4 className="form-subtitle">Selección de Deportista</h4>
-        <div style={{ display: 'flex', gap: '10px' }} className="mb-10">
-          <select
-            className="form-input"
-            aria-label="Rama"
-            value={filtroRama}
-            onChange={(e) => { setFiltroRama(e.target.value); setFiltroCategoria([]); setRutJugadorSeleccionado(''); }}
-          >
-            <option value="Todas">Todas las ramas</option>
-            {ramasDisponibles.map((rama) => <option key={rama} value={rama}>{rama}</option>)}
-          </select>
-          <FiltroCategorias
-            className="fc-flex"
-            opciones={categoriasDisponibles}
-            valor={filtroCategoria}
-            onCambiar={(v) => { setFiltroCategoria(v); setRutJugadorSeleccionado(''); }}
-          />
-        </div>
+        <BarraFiltros
+          filtros={[
+            { clave: 'rama', etiqueta: 'Rama', valor: filtroRama, porDefecto: 'Todas', opciones: [{ valor: 'Todas', etiqueta: 'Todas' }, ...ramasDisponibles.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: (v) => { setFiltroRama(v); setFiltroCategoria([]); setRutJugadorSeleccionado(''); } },
+            { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroCategoria, opciones: categoriasDisponibles.map((c) => ({ valor: c, etiqueta: c })), onCambiar: (v) => { setFiltroCategoria(v); setRutJugadorSeleccionado(''); } },
+          ]}
+        />
         <select
           className="form-input"
           aria-label="Deportista a evaluar"

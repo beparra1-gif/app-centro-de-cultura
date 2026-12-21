@@ -5,7 +5,7 @@ import { showToast } from '../utils/toast';
 import { estaActivo } from '../utils/estadoActivo';
 import { coincideAlguna, unicosSinMayusculas } from '../utils/texto';
 import { mensajeCodigoActivacion, telefonoParaWhatsApp } from '../utils/codigoActivacion';
-import FiltroCategorias from './FiltroCategorias';
+import BarraFiltros from './BarraFiltros';
 
 // Altas y bajas → "Cuentas sin activar": cuentas activas que aún no tienen
 // clave propia. Desde CLAVE_INICIAL_HASTA solo entran con un código del club,
@@ -81,8 +81,8 @@ export default function CuentasSinActivar({ jugadores = [], cuentas = [] }) {
           : ' Solo pueden entrar con un código del club.'}
         {' '}Envía los códigos por tandas: cada código sirve una vez y vence en 48 horas.
       </p>
+      <BarraFiltros filtros={[{ clave: 'categoria', etiqueta: 'Categoría de los hijos', multiple: true, valor: categoria, opciones: categorias.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setCategoria }]} />
       <div className="rp-acciones">
-        <FiltroCategorias opciones={categorias} valor={categoria} onCambiar={setCategoria} etiqueta="Categorías de los hijos" />
         <label className="checkbox-label-row">
           <input type="checkbox" checked={soloApoderados} onChange={(e) => setSoloApoderados(e.target.checked)} /> Solo con hijos activos
         </label>

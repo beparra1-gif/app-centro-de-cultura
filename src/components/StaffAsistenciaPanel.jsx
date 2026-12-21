@@ -10,7 +10,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import * as api from '../api/client';
 import QrScanner from './QrScanner';
 import { hoyLocalISO } from '../utils/fechas';
-import FiltroCategorias from './FiltroCategorias';
+import BarraFiltros from './BarraFiltros';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 import { unicosSinMayusculas } from '../utils/texto';
 import { nombreCorto } from '../utils/texto';
@@ -711,24 +711,14 @@ function StaffAsistenciaPanel({
       {vistaStaff === 'resumen' && (
         <div className="card fade-in" style={{ borderRadius: 'var(--radius-lg)' }}>
           <h4 className="form-subtitle" style={{ fontWeight: '900' }}><Search size={16} /> Resumen de Asistencia</h4>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px' }} className="mb-15">
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Rama</label>
-              <select className="form-input" value={filtroResumenRama} onChange={(e) => setFiltroResumenRama(e.target.value)}>
-                <option value="todas">Todas</option>
-                <option value="masculina">Masculina</option>
-                <option value="femenina">Femenina</option>
-                <option value="mixta">Mixta</option>
-              </select>
-            </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Categoría</label>
-              <FiltroCategorias opciones={categoriasResumen} valor={filtroResumenCategoria} onCambiar={setFiltroResumenCategoria} />
-            </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label>Profesor / entrenador</label>
-              <input className="form-input" placeholder="Nombre..." value={filtroResumenProfesor} onChange={(e) => setFiltroResumenProfesor(e.target.value)} />
-            </div>
+          <BarraFiltros
+            busqueda={{ valor: filtroResumenProfesor, onCambiar: setFiltroResumenProfesor, placeholder: 'Profesor / entrenador…', etiqueta: 'Buscar por profesor o entrenador' }}
+            filtros={[
+              { clave: 'rama', etiqueta: 'Rama', valor: filtroResumenRama, porDefecto: 'todas', opciones: [['todas', 'Todas'], ['masculina', 'Masculina'], ['femenina', 'Femenina'], ['mixta', 'Mixta']].map(([valor, etiqueta]) => ({ valor, etiqueta })), onCambiar: setFiltroResumenRama },
+              { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroResumenCategoria, opciones: categoriasResumen.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setFiltroResumenCategoria },
+            ]}
+          />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }} className="mb-15">
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label>Desde</label>
               <input type="date" className="form-input" value={filtroResumenDesde} onChange={(e) => setFiltroResumenDesde(e.target.value)} />
@@ -767,7 +757,7 @@ function StaffAsistenciaPanel({
                       <Download size={14} /> Descargar Excel
                     </button>
                   </div>
-                  <input className="form-input mb-15" aria-label="Buscar deportista en el resumen" placeholder="Buscar deportista…" value={buscarEnResumen} onChange={(e) => setBuscarEnResumen(e.target.value)} />
+                  <BarraFiltros busqueda={{ valor: buscarEnResumen, onCambiar: setBuscarEnResumen, placeholder: 'Buscar deportista…', etiqueta: 'Buscar deportista en el resumen' }} />
                   <div style={{ overflowX: 'auto' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
                       <thead>

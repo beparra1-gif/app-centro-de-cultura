@@ -1,13 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import { Download, FileText, Image as ImageIcon, Search, X } from 'lucide-react';
+import { Download, FileText, Image as ImageIcon } from 'lucide-react';
 import { showToast } from '../utils/toast';
 import CierreMesPanel from './CierreMesPanel';
-import SelectorOrden from './SelectorOrden';
+import BarraFiltros from './BarraFiltros';
 import usePreferenciaLocal, { esOrdenValido } from '../utils/usePreferenciaLocal';
-import { OPCIONES_ORDEN, ordenarPersonas } from '../utils/ordenarPersonas';
+import { OPCIONES_ORDEN, opcionesOrdenMenu, ordenarPersonas } from '../utils/ordenarPersonas';
 import { hoyLocalISO } from '../utils/fechas';
 import { mismoTexto, unicosSinMayusculas } from '../utils/texto';
-import FiltroCategorias from './FiltroCategorias';
 import {
   ANIO_INFORME, ETIQUETA_ESTADO, MESES_INFORME, agruparPorCategoria, construirInformeDeportistas, construirInformeSocios,
   filtrarInforme, ordenarCategorias,
@@ -66,7 +65,6 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
   const [orden, setOrden] = usePreferenciaLocal('informeDeuda.orden', ORDEN_INICIAL, esOrdenValido(['deuda', 'apellido', 'nombre', 'nacimiento', 'edad', 'categoria']));
   const [agrupar, setAgrupar] = usePreferenciaLocal('informeDeuda.agrupar', true, (v) => typeof v === 'boolean');
   const informeRef = useRef(null);
-  const set = (clave) => (e) => setFiltros((f) => ({ ...f, [clave]: e.target.value }));
 
   const filasDeportistas = useMemo(() => filasPrecalculadas || construirInformeDeportistas({ jugadores, morosos, pagos }), [filasPrecalculadas, jugadores, morosos, pagos]);
   const filasSocios = useMemo(() => construirInformeSocios({ cuentas, sociosMorosos, pagos }), [cuentas, sociosMorosos, pagos]);
@@ -154,9 +152,9 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
   };
 
   const selectorTipo = sinMontos ? null : (
-    <div className="segment-control id-tipo" role="tablist" aria-label="Tipo de informe">
+    <div className="uc-tabs id-tipo" role="tablist" aria-label="Tipo de informe">
       {[['deportistas', 'Deportistas por categoría'], ['socios', 'Socios'], ['cierre', 'Cierre de mes']].map(([valor, etiqueta]) => (
-        <button key={valor} type="button" role="tab" aria-selected={tipo === valor} className={`segment-btn ${tipo === valor ? 'active' : ''}`} onClick={() => setTipo(valor)}>
+        <button key={valor} type="button" role="tab" aria-selected={tipo === valor} className={`uc-tab ${tipo === valor ? 'active' : ''}`} onClick={() => setTipo(valor)}>
           {etiqueta}
         </button>
       ))}
@@ -176,46 +174,23 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
     <div className="fade-in">
       {selectorTipo}
 
-      <div className="id-filtros">
-        <div className="tc-buscador id-buscar">
-          <Search size={16} className="tc-buscador-icono" />
-          <input type="search" className="form-input" placeholder="Buscar nombre o RUT…" aria-label="Buscar en el informe" value={filtros.texto} onChange={set('texto')} />
-          {filtros.texto && (
-            <button type="button" className="tc-buscador-limpiar" onClick={() => setFiltros((f) => ({ ...f, texto: '' }))} aria-label="Limpiar búsqueda"><X size={14} /></button>
-          )}
-        </div>
-        {esDeportistas && (
-          <>
-            <select className="form-input" aria-label="Rama" value={filtros.rama} onChange={(e) => setFiltros((f) => ({ ...f, rama: e.target.value, categoria: [] }))}>
-              <option value="todas">Todas las ramas</option>
-              {ramas.map((r) => <option key={r} value={r}>{r}</option>)}
-            </select>
-            <FiltroCategorias opciones={categorias} valor={filtros.categoria} onCambiar={(categoria) => setFiltros((f) => ({ ...f, categoria }))} />
-          </>
-        )}
-        <select className="form-input" aria-label="Estado" value={filtros.estado} onChange={set('estado')}>
-          <option value="con_deuda">Solo con deuda</option>
-          <option value="al_dia">Solo al día</option>
-          <option value="todos">Todos</option>
-        </select>
-        <select className="form-input" aria-label="Mes adeudado" value={filtros.mes} onChange={set('mes')}>
-          <option value="todos">Cualquier mes</option>
-          {MESES_INFORME.map((m) => <option key={m} value={m}>Deben {m}</option>)}
-        </select>
-      </div>
-
-      <div className="id-orden">
-        <SelectorOrden
-          valor={orden}
-          onCambiar={setOrden}
-          opciones={esDeportistas ? undefined : ['deuda', 'apellido', 'nombre', 'nacimiento', 'edad']}
-        />
-        {esDeportistas && (
-          <label className="checkbox-label-row id-agrupar">
-            <input type="checkbox" checked={agrupar} onChange={(e) => setAgrupar(e.target.checked)} /> Agrupar por categoría
-          </label>
-        )}
-      </div>
+      <BarraFiltros
+        busqueda={{ valor: filtros.texto, onCambiar: (texto) => setFiltros((f) => ({ ...f, texto })), placeholder: 'Buscar nombre o RUT…', etiqueta: 'Buscar en el informe' }}
+        filtros={[
+          ...(esDeportistas ? [
+            { clave: 'rama', etiqueta: 'Rama', valor: filtros.rama, porDefecto: 'todas', opciones: [{ valor: 'todas', etiqueta: 'Todas' }, ...ramas.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: (rama) => setFiltros((f) => ({ ...f, rama, categoria: [] })) },
+            { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtros.categoria, opciones: categorias.map((c) => ({ valor: c, etiqueta: c })), onCambiar: (categoria) => setFiltros((f) => ({ ...f, categoria })) },
+          ] : []),
+          { clave: 'estado', etiqueta: 'Estado', valor: filtros.estado, porDefecto: FILTROS_INICIALES.estado, opciones: [{ valor: 'con_deuda', etiqueta: 'Solo con deuda' }, { valor: 'al_dia', etiqueta: 'Solo al día' }, { valor: 'todos', etiqueta: 'Todos' }], onCambiar: (estado) => setFiltros((f) => ({ ...f, estado })) },
+          { clave: 'mes', etiqueta: 'Mes', valor: filtros.mes, porDefecto: 'todos', opciones: [{ valor: 'todos', etiqueta: 'Cualquier mes' }, ...MESES_INFORME.map((m) => ({ valor: m, etiqueta: `Deben ${m}` }))], onCambiar: (mes) => setFiltros((f) => ({ ...f, mes })) },
+          { clave: 'orden', etiqueta: 'Orden', valor: `${orden.orden}:${orden.dir}`, porDefecto: `${ORDEN_INICIAL.orden}:${ORDEN_INICIAL.dir}`, opciones: opcionesOrdenMenu(esDeportistas ? OPCIONES_ORDEN.map((o) => o.id) : ['deuda', 'apellido', 'nombre', 'nacimiento', 'edad']), onCambiar: (v) => { const [o, dir] = v.split(':'); setOrden({ orden: o, dir }); } },
+        ]}
+      />
+      {esDeportistas && (
+        <label className="checkbox-label-row id-agrupar" style={{ marginBottom: 10 }}>
+          <input type="checkbox" checked={agrupar} onChange={(e) => setAgrupar(e.target.checked)} /> Agrupar por categoría
+        </label>
+      )}
 
       <div className="id-acciones">
         <button type="button" className="btn-secondary tc-btn" onClick={() => { setFiltros(FILTROS_INICIALES); setOrden(ORDEN_INICIAL); setAgrupar(true); }}>Limpiar filtros</button>

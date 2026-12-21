@@ -76,7 +76,7 @@ test('un deportista inactivo desaparece de Por cobrar y de Informes (y sigue en 
   await elegirFiltro(page, 'Estado', 'Todas');
   await expect(page.locator('article.tc-fila', { hasText: 'E2E Suelto' })).toHaveCount(0);
   await page.getByRole('tab', { name: /Informes/ }).click();
-  await page.getByLabel('Estado').selectOption('todos');
+  await elegirFiltro(page, 'Estado', 'Todos');
   await page.getByLabel('Buscar en el informe').fill('E2E Suelto');
   await expect(page.locator('.id-tabla tr', { hasText: 'E2E Suelto' })).toHaveCount(0);
   await page.locator('.nav-item', { hasText: 'Inicio' }).click();

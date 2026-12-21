@@ -3,8 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   Activity,
   AlertTriangle,
-  Banknote,
-  BarChart3,
   Bell,
   Check,
   CheckSquare,
@@ -13,7 +11,6 @@ import {
   Eye,
   EyeOff,
   FileText,
-  GraduationCap,
   History,
   Image,
   Link2,
@@ -22,7 +19,6 @@ import {
   Pencil,
   Plus,
   QrCode,
-  Search,
   ShieldCheck,
   Stethoscope,
   RefreshCcw,
@@ -87,7 +83,7 @@ import useModalAccesible from '../utils/useModalAccesible';
 
 import { coincideAlguna, mismoTexto, nombreCorto, unicosSinMayusculas } from '../utils/texto';
 import { mensajeCodigoActivacion, telefonoParaWhatsApp } from '../utils/codigoActivacion';
-import FiltroCategorias from './FiltroCategorias';
+import BarraFiltros from './BarraFiltros';
 import { tarifaVigente } from '../utils/beca';
 import { ANIO_COBRO } from '../utils/anioCobro';
 import CuotasPorMes from './CuotasPorMes';
@@ -3675,29 +3671,27 @@ function SuperAdminPanel({
               </button>
             )}
           </div>
-          <div className="tesoreria-tabs-wrap">
-            <div className="segment-control tesoreria-tabs" role="tablist" aria-label="Secciones de Tesorería">
-              <button type="button" role="tab" aria-selected={seccionTesoreria === 'cobrar'} className={`segment-btn ${seccionTesoreria === 'cobrar' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('cobrar')}>
-                <Users size={14} /> Por cobrar
+          <div className="uc-tabs" role="tablist" aria-label="Secciones de Tesorería">
+              <button type="button" role="tab" aria-selected={seccionTesoreria === 'cobrar'} className={`uc-tab ${seccionTesoreria === 'cobrar' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('cobrar')}>
+                Por cobrar
               </button>
-              <button type="button" role="tab" aria-selected={seccionTesoreria === 'validar'} className={`segment-btn ${seccionTesoreria === 'validar' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('validar')}>
-                <CheckSquare size={14} /> Validar pagos
-                {totalPorValidar > 0 && <span className="tesoreria-tab-badge">{totalPorValidar}</span>}
+              <button type="button" role="tab" aria-selected={seccionTesoreria === 'validar'} className={`uc-tab ${seccionTesoreria === 'validar' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('validar')}>
+                Validar pagos
+                {totalPorValidar > 0 && <span className="uc-tab-n alerta">{totalPorValidar}</span>}
               </button>
-              <button type="button" role="tab" aria-selected={seccionTesoreria === 'resumen'} className={`segment-btn ${seccionTesoreria === 'resumen' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('resumen')}>
-                <BarChart3 size={14} /> Resumen
+              <button type="button" role="tab" aria-selected={seccionTesoreria === 'resumen'} className={`uc-tab ${seccionTesoreria === 'resumen' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('resumen')}>
+                Resumen
               </button>
-              <button type="button" role="tab" aria-selected={seccionTesoreria === 'informes'} className={`segment-btn ${seccionTesoreria === 'informes' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('informes')}>
-                <FileText size={14} /> Informes
+              <button type="button" role="tab" aria-selected={seccionTesoreria === 'informes'} className={`uc-tab ${seccionTesoreria === 'informes' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('informes')}>
+                Informes
               </button>
-              <button type="button" role="tab" aria-selected={seccionTesoreria === 'tarifas'} className={`segment-btn ${seccionTesoreria === 'tarifas' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('tarifas')}>
-                <Banknote size={14} /> Tarifas
+              <button type="button" role="tab" aria-selected={seccionTesoreria === 'tarifas'} className={`uc-tab ${seccionTesoreria === 'tarifas' ? 'active' : ''}`} onClick={() => setSeccionTesoreria('tarifas')}>
+                Tarifas
               </button>
-              <button type="button" role="tab" aria-selected={false} className="segment-btn" onClick={() => setVistaAdmin('becas')}>
-                <GraduationCap size={14} /> Becas
-                {becasVencidasCount + becasPorVencerCount > 0 && <span className="tesoreria-tab-badge">{becasVencidasCount + becasPorVencerCount}</span>}
+              <button type="button" role="tab" aria-selected={false} className="uc-tab" onClick={() => setVistaAdmin('becas')}>
+                Becas
+                {becasVencidasCount + becasPorVencerCount > 0 && <span className="uc-tab-n alerta">{becasVencidasCount + becasPorVencerCount}</span>}
               </button>
-            </div>
           </div>
           {seccionTesoreria === 'validar' && (
             <>
@@ -4067,19 +4061,12 @@ function SuperAdminPanel({
 
           {mostrarRecaudacion && (
           <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', marginBottom: '12px' }}>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label style={{ fontSize: '11px' }}>Rama</label>
-              <select className="form-input" value={filtroRamaRecaudacion} onChange={(e) => setFiltroRamaRecaudacion(e.target.value)}>
-                <option value="todas">Todas</option>
-                {ramasClub.map((rama) => (<option key={`rama-recaudacion-${rama}`} value={rama}>{rama}</option>))}
-              </select>
-            </div>
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label style={{ fontSize: '11px' }}>Categoría</label>
-              <FiltroCategorias opciones={categoriasClub} valor={filtroCategoriaRecaudacion} onCambiar={setFiltroCategoriaRecaudacion} />
-            </div>
-          </div>
+          <BarraFiltros
+            filtros={[
+              { clave: 'rama', etiqueta: 'Rama', valor: filtroRamaRecaudacion, porDefecto: 'todas', opciones: [{ valor: 'todas', etiqueta: 'Todas' }, ...ramasClub.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: setFiltroRamaRecaudacion },
+              { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroCategoriaRecaudacion, opciones: categoriasClub.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setFiltroCategoriaRecaudacion },
+            ]}
+          />
           <p style={{ fontSize: '12px', color: 'var(--texto-secundario)', marginTop: '-6px', marginBottom: '12px' }}>
             {filtroMesResumen === 'todos' ? 'Toca un mes para ver el detalle de quién pagó y quién quedó pendiente.' : `Viendo solo ${filtroMesResumen}. Elige "Todo el año" arriba para ver los 12 meses.`}
           </p>
@@ -4273,17 +4260,7 @@ function SuperAdminPanel({
             <div className="admin-stat-pill rojo"><span>Vencidas</span><h2>{becasVencidasCount}</h2></div>
           </div>
 
-          <div style={{ position: 'relative', marginBottom: '15px' }}>
-            <Search size={15} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--texto-secundario)' }} />
-            <input
-              type="text"
-              className="form-input"
-              style={{ paddingLeft: '34px' }}
-              placeholder="Buscar becado por nombre o RUT..."
-              value={busquedaBecas}
-              onChange={(e) => setBusquedaBecas(e.target.value)}
-            />
-          </div>
+          <BarraFiltros busqueda={{ valor: busquedaBecas, onCambiar: setBusquedaBecas, placeholder: 'Buscar becado por nombre o RUT...', etiqueta: 'Buscar becado' }} />
 
           {cargandoBecasAdmin && <p style={{ fontSize: '12px', color: 'var(--texto-secundario)' }}>Cargando...</p>}
           {!cargandoBecasAdmin && becasFiltradas.length === 0 && (

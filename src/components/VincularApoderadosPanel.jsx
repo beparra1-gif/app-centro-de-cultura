@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import BarraFiltros from './BarraFiltros';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { estaVinculado } from '../utils/sugerirApoderados';
@@ -62,11 +62,7 @@ export default function VincularApoderadosPanel({ jugadores = [], cuentas = [], 
         </p>
       </div>
 
-      <div className="tc-buscador">
-        <Search size={16} className="tc-buscador-icono" />
-        <input type="search" className="form-input" placeholder="Buscar deportista…" aria-label="Buscar deportista sin apoderado" value={texto} onChange={(e) => { setTexto(e.target.value); setLimite(PASO); }} />
-        {texto && <button type="button" className="tc-buscador-limpiar" onClick={() => setTexto('')} aria-label="Limpiar búsqueda"><X size={14} /></button>}
-      </div>
+      <BarraFiltros busqueda={{ valor: texto, onCambiar: (v) => { setTexto(v); setLimite(PASO); }, placeholder: 'Buscar deportista…', etiqueta: 'Buscar deportista sin apoderado' }} />
 
       {visibles.length === 0 && <p className="tc-vacio">{pendientes.length === 0 ? 'Todos los deportistas tienen apoderado vinculado. 🎉' : 'Sin resultados.'}</p>}
 

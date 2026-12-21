@@ -174,6 +174,9 @@ export const abrirCertificados = async (page) => {
 
 // BarraFiltros: abre el botón del tipo de filtro ("Estado: Con deuda") y elige una opción.
 export const elegirFiltro = async (page, tipo, opcion) => {
+  // En celular los filtros van plegados tras el botón "Filtros".
+  const plegados = page.locator('.bf-toggle[aria-expanded="false"]:visible');
+  if (await plegados.count()) await plegados.first().click();
   await page.getByRole('button', { name: new RegExp(`^${tipo}:`) }).first().click();
   await page.getByRole('menuitemradio', { name: opcion, exact: true }).click();
 };

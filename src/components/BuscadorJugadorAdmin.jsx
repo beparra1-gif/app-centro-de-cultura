@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Search, User, X } from 'lucide-react';
-import FiltroCategorias from './FiltroCategorias';
+import { User } from 'lucide-react';
+import BarraFiltros from './BarraFiltros';
 import { coincideAlguna } from '../utils/texto';
 
 const normalizarTexto = (texto = '') => String(texto || '')
@@ -49,38 +49,16 @@ function BuscadorJugadorAdmin({ jugadores, pupiloActivo, onSeleccionar }) {
 
   return (
     <div className="card mb-15" style={{ borderRadius: 'var(--radius-md)', padding: '14px' }}>
-      <label style={{ fontSize: '12px', fontWeight: '900', display: 'block', marginBottom: '8px' }}>
+      <strong style={{ fontSize: '12px', fontWeight: '900', display: 'block', marginBottom: '8px' }}>
         Buscar deportista
-      </label>
-      <div style={{ position: 'relative', marginBottom: '10px' }}>
-        <Search size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--texto-secundario)' }} />
-        <input
-          type="text"
-          className="form-input"
-          style={{ paddingLeft: '36px', paddingRight: busqueda ? '36px' : undefined }}
-          placeholder="Nombre del deportista..."
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-        />
-        {busqueda && (
-          <button
-            type="button"
-            onClick={() => setBusqueda('')}
-            style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--texto-secundario)', padding: '4px' }}
-            aria-label="Limpiar búsqueda"
-          >
-            <X size={16} />
-          </button>
-        )}
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        <select className="form-input" value={filtroRama} onChange={(e) => setFiltroRama(e.target.value)}>
-          <option value="">Todas las ramas</option>
-          {ramas.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <FiltroCategorias opciones={categorias} valor={filtroCategoria} onCambiar={setFiltroCategoria} />
-      </div>
+      </strong>
+      <BarraFiltros
+        busqueda={{ valor: busqueda, onCambiar: setBusqueda, placeholder: 'Nombre del deportista...', etiqueta: 'Buscar deportista' }}
+        filtros={[
+          { clave: 'rama', etiqueta: 'Rama', valor: filtroRama, porDefecto: '', opciones: [{ valor: '', etiqueta: 'Todas' }, ...ramas.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: setFiltroRama },
+          { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroCategoria, opciones: categorias.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setFiltroCategoria },
+        ]}
+      />
 
       {mostrarResultados && (
         <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '280px', overflowY: 'auto' }}>

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Search, Users, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Users, X } from 'lucide-react';
+import BarraFiltros from './BarraFiltros';
 import * as api from '../api/client';
 import { showToast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
@@ -109,10 +110,7 @@ export default function AgruparHermanos({ jugadores = [], cuentas = [], onRecarg
             </div>
           )}
 
-          <div className="tc-buscador">
-            <Search size={16} className="tc-buscador-icono" />
-            <input type="search" className="form-input" placeholder="Buscar deportista sin apoderado…" aria-label="Buscar para agrupar hermanos" value={texto} onChange={(e) => { setTexto(e.target.value); setLimite(PASO); }} />
-          </div>
+          <BarraFiltros busqueda={{ valor: texto, onCambiar: (v) => { setTexto(v); setLimite(PASO); }, placeholder: 'Buscar deportista sin apoderado…', etiqueta: 'Buscar para agrupar hermanos' }} />
 
           <ul className="ph-checks">
             {visibles.slice(0, limite).map((j) => {

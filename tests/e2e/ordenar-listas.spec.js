@@ -15,9 +15,9 @@ test('informe de deportistas: por edad sin agrupar, y se puede invertir', async 
   await iniciarSesion(page, CUENTAS.super_admin.rut);
   await page.getByRole('button', { name: 'Tesorería' }).first().click();
   await page.getByRole('tab', { name: /Informes/ }).click();
-  await page.getByLabel('Estado').selectOption('todos');
+  await elegirFiltro(page, 'Estado', 'Todos');
   await page.getByLabel('Buscar en el informe').fill('e2e');
-  await page.getByLabel('Ordenar por').selectOption('edad');
+  await elegirFiltro(page, 'Orden', 'Edad · Menor edad primero');
   await page.getByLabel('Agrupar por categoría').uncheck();
   const tabla = page.locator('.id-tabla');
   await expect(tabla.locator('.id-grupo')).toHaveCount(0);
@@ -27,7 +27,7 @@ test('informe de deportistas: por edad sin agrupar, y se puede invertir', async 
   expect(orden[orden.length - 1]).toMatch(/E2E Jugador/i);
   await expect(page.locator('.id-cabecera p')).toContainText('Orden: Edad (Menor edad primero)');
 
-  await page.getByRole('button', { name: /Invertir orden/ }).click();
+  await elegirFiltro(page, 'Orden', 'Edad · Mayor edad primero');
   orden = await nombresEn(filas);
   expect(orden[0]).toMatch(/E2E Jugador/i);
 });

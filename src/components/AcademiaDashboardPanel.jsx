@@ -5,7 +5,7 @@ import * as api from '../api/client';
 import SkeletonLoaderPanel from './SkeletonLoaderPanel';
 
 import { coincideAlguna, mismoTexto, unicosSinMayusculas } from '../utils/texto';
-import FiltroCategorias from './FiltroCategorias';
+import BarraFiltros from './BarraFiltros';
 const normalizarNombreCompleto = (item = {}) => (
   `${item.nombres || ''} ${item.apellido_paterno || ''} ${item.apellido_materno || ''}`.trim() || 'Deportista'
 );
@@ -33,13 +33,12 @@ function FiltroRamaCategoria({ jugadoresAdmin, filtroRama, setFiltroRama, filtro
   }, [jugadoresAdmin, filtroRama]);
 
   return (
-    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }} className="mb-15">
-      <select className="form-input" style={{ flex: 1, minWidth: '140px' }} value={filtroRama} onChange={(e) => { setFiltroRama(e.target.value); setFiltroCategoria([]); }}>
-        <option value="Todas">Todas las ramas</option>
-        {ramasDisponibles.map((rama) => <option key={rama} value={rama}>{rama}</option>)}
-      </select>
-      <FiltroCategorias className="fc-flex" opciones={categoriasDisponibles} valor={filtroCategoria} onCambiar={setFiltroCategoria} />
-    </div>
+    <BarraFiltros
+      filtros={[
+        { clave: 'rama', etiqueta: 'Rama', valor: filtroRama, porDefecto: 'Todas', opciones: [{ valor: 'Todas', etiqueta: 'Todas' }, ...ramasDisponibles.map((r) => ({ valor: r, etiqueta: r }))], onCambiar: (v) => { setFiltroRama(v); setFiltroCategoria([]); } },
+        { clave: 'categoria', etiqueta: 'Categoría', multiple: true, valor: filtroCategoria, opciones: categoriasDisponibles.map((c) => ({ valor: c, etiqueta: c })), onCambiar: setFiltroCategoria },
+      ]}
+    />
   );
 }
 

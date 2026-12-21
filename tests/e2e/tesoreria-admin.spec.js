@@ -162,7 +162,7 @@ test('condonar: el mes queda al día con $0 y nota "Deuda condonada"', async ({ 
 test('informe por categoría: filtra y descarga la imagen', async ({ page }, testInfo) => {
   await irATesoreria(page);
   await page.getByRole('tab', { name: /Informes/ }).click();
-  await page.getByLabel('Estado').selectOption('todos');
+  await elegirFiltro(page, 'Estado', 'Todos');
   await page.getByLabel('Buscar en el informe').fill('e2e');
   const tabla = page.locator('.id-tabla');
   await expect(tabla.locator('.id-grupo', { hasText: 'SUB-15' })).toBeVisible();
@@ -170,8 +170,9 @@ test('informe por categoría: filtra y descarga la imagen', async ({ page }, tes
   const filaHijo2 = tabla.locator('tr', { hasText: 'E2E HijoDos' });
   await expect(filaHijo2.locator('td.id-condonado')).toHaveCount(1);
   // Filtro de categorías de selección múltiple (desplegable con casillas).
-  await page.getByLabel(/^Categorías:/).first().click();
-  await page.getByRole('group', { name: 'Categorías' }).getByLabel('SUB-15', { exact: true }).check();
+  await page.getByRole('button', { name: /^Categoría:/ }).first().click();
+  await page.getByRole('menuitemcheckbox', { name: 'SUB-15', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(tabla.locator('.id-grupo')).toHaveCount(1);
   const [descarga] = await Promise.all([
     page.waitForEvent('download'),
@@ -190,7 +191,7 @@ test('informe: un filtro de categoría guardado con la forma antigua (texto) no 
   await irATesoreria(page);
   await page.getByRole('tab', { name: /Informes/ }).click();
   await expect(page.getByRole('heading', { name: /Informe de deuda/ })).toBeVisible();
-  await expect(page.getByLabel(/^Categorías:/).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Categoría: Todas' }).first()).toBeAttached();
 });
 
 test('las pestañas separan Validar pagos y Resumen', async ({ page }) => {

@@ -22,5 +22,5 @@ export default function usePreferenciaLocal(clave, inicial, validar = () => true
   return [valor, setValor];
 }
 
-// Validador para { orden, dir } de SelectorOrden.
+// Validador para { orden, dir } del menú de orden.
 export const esOrdenValido = (opciones) => (v) => Boolean(v) && opciones.includes(v.orden) && ['asc', 'desc'].includes(v.dir);
