@@ -887,6 +887,31 @@ export const solicitudesJugadorAPI = {
   },
 };
 
+// ========== SOLICITUDES DE ACCESO (portada sin sesión → admin aprueba) ==========
+
+export const solicitudesAccesoAPI = {
+  enviar: async (datos) => {
+    const response = await apiFetch(`${API_BASE_URL}/solicitudes-acceso`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos),
+    });
+    return handleResponse(response);
+  },
+  listar: async (estado = 'pendiente') => {
+    const response = await apiFetch(`${API_BASE_URL}/solicitudes-acceso?estado=${encodeURIComponent(estado)}`);
+    return handleResponse(response);
+  },
+  resolver: async (id, { aprobar, motivo, vincular }) => {
+    const response = await apiFetch(`${API_BASE_URL}/solicitudes-acceso/${id}/resolver`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aprobar, motivo, vincular }),
+    });
+    return handleResponse(response);
+  },
+};
+
 // ========== SOLICITUDES DE BAJA (staff pide, admin aprueba) ==========
 
 export const solicitudesBajaAPI = {

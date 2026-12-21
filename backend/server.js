@@ -167,6 +167,7 @@ const { esDuenoSistema, esRolPrivilegiado, revisarEdicionCuenta, revisarCreacion
 const { enviarCorreo, correoDisponible, enmascararCorreo, esCorreoReal } = require('./lib/correo');
 const { planificarImportacion, parsearGidsPlanilla } = require('./lib/importarPagosPlanilla');
 const { planificarImportacionJugadores } = require('./lib/importarJugadoresPlanilla');
+const { prepararSolicitudAcceso } = require('./lib/solicitudAcceso');
 
 const app = express();
 let isSheetsSyncRunning = false;
@@ -4801,14 +4802,15 @@ const codigoRateLimiter = rateLimit({
 // Crea un código de 6 dígitos (guardado con hash) e invalida los anteriores
 // pendientes del mismo propósito. Devuelve el código en claro SOLO a quien
 // lo va a entregar (correo o admin); nunca se vuelve a poder leer.
-const crearCodigo = async ({ cuentaId, proposito, minutos, correoDestino = null, creadoPor = null }) => {
+// db: el client de una transacción en curso (p. ej. con la cuenta recién creada).
+const crearCodigo = async ({ cuentaId, proposito, minutos, correoDestino = null, creadoPor = null, db = pool }) => {
   const codigo = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const codigoHash = await hashPassword(codigo);
-  await pool.query(
+  await db.query(
     'UPDATE codigos_acceso SET usado_en = NOW() WHERE cuenta_id = $1 AND proposito = $2 AND usado_en IS NULL',
     [cuentaId, proposito]
   );
-  const insertado = await pool.query(
+  const insertado = await db.query(
     `INSERT INTO codigos_acceso (cuenta_id, codigo_hash, expira_en, proposito, correo_destino, creado_por)
      VALUES ($1, $2, NOW() + ($3 || ' minutes')::interval, $4, $5, $6)
      RETURNING expira_en`,
@@ -6119,20 +6121,13 @@ app.put(
 // Tesorería las muestra en una sola fila, y los pupilos de las dos quedan
 // como hermanos (jugadores.grupo_familiar) para la tarifa de hermanos.
 const RUT_SQL = (col) => `REPLACE(REPLACE(UPPER(${col}), '.', ''), '-', '')`;
-app.post('/api/cuentas/:rut/familia', authenticate, requireModule('admin_dashboard'), async (req, res) => {
-  const rutA = normalizarRutParaComparar(req.params.rut);
-  const rutB = normalizarRutParaComparar(req.body?.rut_otra_cuenta);
-  if (!rutA || !rutB || rutA === rutB) return res.status(400).json({ error: 'Elige otra cuenta para vincular.' });
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+// Dentro de una transacción ya abierta (la usa también la aprobación de
+// solicitudes de acceso). Devuelve null si falta una de las dos cuentas.
+const unirFamiliaCuentas = async (client, rutA, rutB) => {
     const cuentas = (await client.query(
       `SELECT rut, correo, grupo_familiar FROM cuentas WHERE ${RUT_SQL('rut')} = ANY($1)`, [[rutA, rutB]]
     )).rows;
-    if (cuentas.length < 2) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'No se encontró una de las cuentas.' });
-    }
+    if (cuentas.length < 2) return null;
     const previos = [...new Set(cuentas.map((c) => String(c.grupo_familiar || '').trim()).filter(Boolean))];
     const grupo = previos[0] || `fam-${rutA}`;
     // Une también a quienes ya estaban en la familia de cualquiera de las dos.
@@ -6155,8 +6150,23 @@ app.post('/api/cuentas/:rut/familia', authenticate, requireModule('admin_dashboa
        WHERE rut_jugador = ANY($2) OR TRIM(grupo_familiar) = ANY($3)`,
       [grupo, pupilos.map((j) => j.rut_jugador), gruposHermanos]
     );
+    return { grupo, cuentas: ruts, pupilos: pupilos.length };
+};
+
+app.post('/api/cuentas/:rut/familia', authenticate, requireModule('admin_dashboard'), async (req, res) => {
+  const rutA = normalizarRutParaComparar(req.params.rut);
+  const rutB = normalizarRutParaComparar(req.body?.rut_otra_cuenta);
+  if (!rutA || !rutB || rutA === rutB) return res.status(400).json({ error: 'Elige otra cuenta para vincular.' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const familia = await unirFamiliaCuentas(client, rutA, rutB);
+    if (!familia) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'No se encontró una de las cuentas.' });
+    }
     await client.query('COMMIT');
-    res.json({ grupo, cuentas: ruts, pupilos: pupilos.length });
+    res.json(familia);
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     console.error('[POST /api/cuentas/:rut/familia]', err);
@@ -7127,6 +7137,306 @@ app.post('/api/solicitudes-baja/:id/resolver', authenticate, requireModule('admi
     referenciaId: fila.id,
   });
   res.json({ ok: true, estado: aprobar ? 'aprobada' : 'rechazada', jugador: actual });
+});
+
+// ==========================================
+// SOLICITUDES DE ACCESO (desde la portada, sin sesión)
+// ==========================================
+// Apoderados, deportistas adultos y socios piden su código con sus datos.
+// Nada se crea ni se vincula hasta que un admin aprueba en Usuarios y Cuentas:
+// con el RUT de un niño cualquiera podría pedir ver su ficha. La respuesta
+// pública es siempre la misma (no revela si un RUT existe).
+const ensureSolicitudesAccesoTable = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS solicitudes_acceso (
+      id SERIAL PRIMARY KEY,
+      tipo VARCHAR(20) NOT NULL,
+      rut VARCHAR(20) NOT NULL,
+      datos JSONB NOT NULL,
+      estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+      ip VARCHAR(64),
+      cuenta_id INT,
+      resuelto_por_rut VARCHAR(20),
+      motivo_rechazo TEXT,
+      created_at TIMESTAMP DEFAULT NOW(),
+      updated_at TIMESTAMP DEFAULT NOW(),
+      resuelto_at TIMESTAMP
+    )
+  `);
+  // Una pendiente por RUT: si la persona la vuelve a enviar, se actualiza.
+  await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS ux_solicitudes_acceso_pendiente ON solicitudes_acceso (rut) WHERE estado = 'pendiente'");
+};
+
+const RESPUESTA_SOLICITUD_ACCESO = { ok: true, mensaje: 'Recibimos tu solicitud. El club la revisará y te enviará tu código por WhatsApp.' };
+
+// Holgado: con datos móviles muchas familias comparten la misma IP pública.
+const solicitudAccesoRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: limiteIp(20),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes desde esta conexión. Espera unos minutos e inténtalo de nuevo.' },
+});
+
+// Un aviso por admin mientras no lo lea: al compartir el enlace llegan muchas juntas.
+const avisarAdminsSolicitudAcceso = async (id) => {
+  const admins = await pool.query(
+    `SELECT c.rut FROM cuentas c
+     WHERE LOWER(c.rol) IN ('admin', 'super_admin', 'superadmin') AND COALESCE(LOWER(c.estado), 'activo') = 'activo'
+       AND NOT EXISTS (SELECT 1 FROM notificaciones_app n
+                       WHERE n.rut_destinatario = c.rut AND n.referencia_tipo = 'solicitud_acceso' AND n.leida = false)`
+  );
+  await Promise.all(admins.rows.map((row) => crearNotificacionApp({
+    rut: row.rut,
+    tipo: 'datos',
+    titulo: 'Solicitudes de acceso por revisar',
+    cuerpo: 'Hay personas que pidieron su código para entrar a la app. Revísalas en Usuarios y Cuentas.',
+    referenciaTipo: 'solicitud_acceso',
+    referenciaId: id,
+  })));
+};
+
+app.post('/api/solicitudes-acceso', solicitudAccesoRateLimiter, async (req, res) => {
+  // Campo trampa: invisible para las personas; los bots lo llenan.
+  if (String(req.body?.sitio_web || '').trim()) return res.status(201).json(RESPUESTA_SOLICITUD_ACCESO);
+  const { error, datos } = prepararSolicitudAcceso(req.body || {});
+  if (error) return res.status(400).json({ error });
+  try {
+    const fila = (await pool.query(
+      `INSERT INTO solicitudes_acceso (tipo, rut, datos, ip) VALUES ($1, $2, $3::jsonb, $4)
+       ON CONFLICT (rut) WHERE estado = 'pendiente'
+       DO UPDATE SET tipo = EXCLUDED.tipo, datos = EXCLUDED.datos, ip = EXCLUDED.ip, updated_at = NOW()
+       RETURNING id, (xmax = 0) AS nueva`,
+      [datos.tipo, datos.rut, JSON.stringify(datos), String(req.ip || '').slice(0, 64) || null]
+    )).rows[0];
+    if (fila.nueva) await avisarAdminsSolicitudAcceso(fila.id).catch((e) => console.error('[solicitudes-acceso] aviso:', e.message));
+    res.status(201).json(RESPUESTA_SOLICITUD_ACCESO);
+  } catch (err) {
+    console.error('[POST /api/solicitudes-acceso]', err);
+    res.status(500).json({ error: 'No se pudo enviar la solicitud. Inténtalo de nuevo.' });
+  }
+});
+
+const digitosTelefono = (prefijo, telefono) => `${String(prefijo || '').replace(/\D/g, '')}${String(telefono || '').replace(/\D/g, '')}`;
+const nombreCorto = (x) => `${x?.nombres || ''} ${x?.apellido_paterno || ''}`.trim();
+const cuentaActiva = (estado) => !estado || String(estado).toLowerCase() === 'activo';
+
+// Cruza cada solicitud con lo que el club ya tiene: la cuenta de quien pide
+// y, por cada deportista, su ficha y su apoderado actual.
+const cruzarSolicitudesAcceso = async (filas) => {
+  const rutsDeportistas = filas.flatMap((s) => (s.tipo === 'jugador' ? [s.rut] : (s.datos?.deportistas || []).map((d) => d.rut)));
+  const jugadores = (await pool.query(
+    `SELECT rut_jugador, nombres, apellido_paterno, categoria, rama, estado, fecha_nacimiento, rut_apoderado
+     FROM jugadores WHERE ${RUT_SQL('rut_jugador')} = ANY($1)`,
+    [rutsDeportistas.map(normalizarRutParaComparar)]
+  )).rows;
+  const porRutJugador = new Map(jugadores.map((j) => [normalizarRutParaComparar(j.rut_jugador), j]));
+  const rutsCuentas = [...filas.map((s) => s.rut), ...jugadores.map((j) => j.rut_apoderado).filter(Boolean)];
+  const cuentas = (await pool.query(
+    `SELECT id, rut, nombres, apellido_paterno, rol, estado, prefijo_tel, telefono FROM cuentas WHERE ${RUT_SQL('rut')} = ANY($1)`,
+    [rutsCuentas.map(normalizarRutParaComparar)]
+  )).rows;
+  const porRutCuenta = new Map(cuentas.map((c) => [normalizarRutParaComparar(c.rut), c]));
+
+  return filas.map((s) => {
+    const rutSol = normalizarRutParaComparar(s.rut);
+    const cuenta = porRutCuenta.get(rutSol);
+    const lista = s.tipo === 'jugador' ? [{ rut: s.rut, nombre: s.datos?.nombre }] : (s.datos?.deportistas || []);
+    return {
+      id: s.id,
+      tipo: s.tipo,
+      rut: s.rut,
+      nombre: s.datos?.nombre,
+      telefono: s.datos?.telefono,
+      correo: s.datos?.correo,
+      created_at: s.created_at,
+      cuenta: cuenta ? {
+        id: cuenta.id,
+        nombre: nombreCorto(cuenta),
+        rol: normalizarRol(cuenta.rol),
+        activa: cuentaActiva(cuenta.estado),
+        telefono: digitosTelefono(cuenta.prefijo_tel, cuenta.telefono),
+        privilegiada: esRolPrivilegiado(cuenta.rol),
+      } : null,
+      deportistas: lista.map((d) => {
+        const j = porRutJugador.get(normalizarRutParaComparar(d.rut));
+        if (!j) return { rut: d.rut, nombre: d.nombre, padron: null };
+        const rutApo = normalizarRutParaComparar(j.rut_apoderado);
+        const apoderado = !validarRutChileno(j.rut_apoderado) ? 'ninguno' : rutApo === rutSol ? 'mismo' : 'otro';
+        const otra = apoderado === 'otro' ? porRutCuenta.get(rutApo) : null;
+        return {
+          rut: d.rut,
+          nombre: d.nombre,
+          padron: {
+            nombre: nombreCorto(j),
+            categoria: j.categoria,
+            rama: j.rama,
+            activo: !j.estado || String(j.estado).toUpperCase() === 'ACTIVO',
+            edad: calcularEdad(j.fecha_nacimiento),
+          },
+          apoderado,
+          apoderado_nombre: otra ? nombreCorto(otra) : null,
+          apoderado_con_cuenta: Boolean(otra),
+        };
+      }),
+    };
+  });
+};
+
+app.get('/api/solicitudes-acceso', authenticate, requireModule('admin_dashboard'), async (req, res) => {
+  const estado = ['pendiente', 'aprobada', 'rechazada'].includes(req.query.estado) ? req.query.estado : 'pendiente';
+  try {
+    const filas = (await pool.query(
+      'SELECT id, tipo, rut, datos, created_at FROM solicitudes_acceso WHERE estado = $1 ORDER BY created_at LIMIT 300',
+      [estado]
+    )).rows;
+    res.json(await cruzarSolicitudesAcceso(filas));
+  } catch (err) {
+    console.error('[GET /api/solicitudes-acceso]', err);
+    res.status(500).json({ error: 'No se pudieron cargar las solicitudes.' });
+  }
+});
+
+// Aprobar: crea la cuenta si no existe (sin clave, se activa con el código),
+// vincula a los deportistas que el admin marcó y genera el código de 48 h.
+app.post('/api/solicitudes-acceso/:id/resolver', authenticate, requireModule('admin_dashboard'), async (req, res) => {
+  const aprobar = req.body?.aprobar === true;
+  const motivo = String(req.body?.motivo || '').trim().slice(0, 500) || null;
+  const vincular = new Set((Array.isArray(req.body?.vincular) ? req.body.vincular : []).map((r) => normalizarRutParaComparar(r)));
+  const client = await pool.connect();
+  const cancelar = async (status, error) => {
+    await client.query('ROLLBACK');
+    return res.status(status).json({ error });
+  };
+  try {
+    await client.query('BEGIN');
+    const fila = (await client.query('SELECT * FROM solicitudes_acceso WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+    if (!fila) return cancelar(404, 'Solicitud no encontrada.');
+    if (fila.estado !== 'pendiente') return cancelar(409, `La solicitud ya fue ${fila.estado}.`);
+    if (!aprobar) {
+      await client.query(
+        "UPDATE solicitudes_acceso SET estado = 'rechazada', motivo_rechazo = $2, resuelto_por_rut = $3, resuelto_at = NOW() WHERE id = $1",
+        [fila.id, motivo, req.actor.rut]
+      );
+      await client.query('COMMIT');
+      return res.json({ ok: true, estado: 'rechazada' });
+    }
+
+    const d = fila.datos || {};
+    const rutSol = normalizarRutParaComparar(fila.rut);
+    const columnas = 'id, rut, rol, estado, nombres, apellido_paterno, prefijo_tel, telefono, correo';
+    let cuenta = (await client.query(`SELECT ${columnas} FROM cuentas WHERE ${RUT_SQL('rut')} = $1 LIMIT 1`, [rutSol])).rows[0];
+    // Con el código se crea una clave nueva: para una cuenta admin equivale a tomarla.
+    if (cuenta && esRolPrivilegiado(cuenta.rol) && !esDuenoSistema(req.actor)) {
+      return cancelar(403, 'Ese RUT es de un administrador: solo las cuentas dueñas del sistema pueden darle un código.');
+    }
+    if (cuenta && !cuentaActiva(cuenta.estado)) return cancelar(409, 'La cuenta de esa persona está inactiva: actívala primero desde su ficha.');
+    if (fila.tipo === 'jugador' && !(await buscarJugadorPorRut(client, fila.rut))) {
+      return cancelar(409, 'No hay ficha de deportista con ese RUT. Créala primero o rechaza la solicitud.');
+    }
+
+    let cuentaCreada = false;
+    if (!cuenta) {
+      cuenta = (await client.query(
+        `INSERT INTO cuentas (correo, rut, nombres, apellido_paterno, apellido_materno, telefono, prefijo_tel, rol, perfil_principal, estado, forzar_clave)
+         SELECT CASE WHEN $1::varchar IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cuentas WHERE LOWER(correo) = LOWER($1::varchar)) THEN $1::varchar ELSE $2 END,
+                $3, $4, $5, $6, $7, '+56', $8, $8, 'activo', true
+         ON CONFLICT DO NOTHING
+         RETURNING ${columnas}`,
+        [d.correo || null, construirCorreoPlaceholderDesdeRut(rutSol), fila.rut, d.nombres || null, d.apellido_paterno || null,
+          d.apellido_materno || null, d.telefono, fila.tipo]
+      )).rows[0];
+      if (!cuenta) return cancelar(409, 'No se pudo crear la cuenta: ese RUT o correo ya está en uso.');
+      cuentaCreada = true;
+    } else {
+      // Solo completa lo que falta (sin teléfono o con correo provisorio); nunca pisa datos.
+      cuenta = (await client.query(
+        `UPDATE cuentas SET
+           telefono = CASE WHEN COALESCE(TRIM(telefono), '') = '' THEN $2 ELSE telefono END,
+           prefijo_tel = CASE WHEN COALESCE(TRIM(telefono), '') = '' THEN '+56' ELSE prefijo_tel END,
+           correo = CASE WHEN $3::varchar IS NOT NULL AND (COALESCE(TRIM(correo), '') = '' OR correo ILIKE '%@actualizar.local')
+                          AND NOT EXISTS (SELECT 1 FROM cuentas WHERE LOWER(correo) = LOWER($3::varchar)) THEN $3 ELSE correo END,
+           updated_at = NOW()
+         WHERE id = $1
+         RETURNING ${columnas}`,
+        [cuenta.id, d.telefono, d.correo || null]
+      )).rows[0];
+    }
+
+    const vinculados = [];
+    const omitidos = [];
+    if (fila.tipo === 'apoderado') {
+      for (const dep of d.deportistas || []) {
+        if (!vincular.has(normalizarRutParaComparar(dep.rut))) continue;
+        const jugador = await buscarJugadorPorRut(client, dep.rut);
+        const nombre = jugador ? nombreCorto(jugador) : (dep.nombre || dep.rut);
+        if (!jugador) { omitidos.push(`${nombre}: no está en el padrón`); continue; }
+        const rutApo = normalizarRutParaComparar(jugador.rut_apoderado);
+        if (!validarRutChileno(jugador.rut_apoderado)) {
+          await client.query('UPDATE jugadores SET rut_apoderado = $2, updated_at = NOW() WHERE rut_jugador = $1', [jugador.rut_jugador, cuenta.rut]);
+          vinculados.push(nombre);
+        } else if (rutApo === rutSol) {
+          vinculados.push(nombre);
+        } else if (await unirFamiliaCuentas(client, rutSol, rutApo)) {
+          vinculados.push(`${nombre} (familia unida con su otro apoderado)`);
+        } else {
+          omitidos.push(`${nombre}: su otro apoderado no tiene cuenta`);
+        }
+      }
+    }
+
+    const { codigo, expiraEn } = await crearCodigo({
+      cuentaId: cuenta.id,
+      proposito: 'acceso',
+      minutos: CODIGO_ACTIVACION_HORAS * 60,
+      creadoPor: Number.parseInt(String(req.actor?.id ?? ''), 10) || null,
+      db: client,
+    });
+    await client.query(
+      "UPDATE solicitudes_acceso SET estado = 'aprobada', cuenta_id = $2, resuelto_por_rut = $3, resuelto_at = NOW() WHERE id = $1",
+      [fila.id, cuenta.id, req.actor.rut]
+    );
+    await client.query('COMMIT');
+
+    // Trazabilidad (sin el código), como en "Código de acceso".
+    await pool.query(
+      `INSERT INTO auditoria (usuario_id, tabla_afectada, tipo_accion, registro_id, valores_nuevos, descripcion, ip_usuario)
+       VALUES ($1, 'cuentas', 'POST', $2, $3::jsonb, $4, $5)`,
+      [
+        Number.parseInt(String(req.actor?.id ?? ''), 10) || null,
+        cuenta.id,
+        JSON.stringify({ accion: 'solicitud_acceso_aprobada', solicitud_id: fila.id, cuenta_creada: cuentaCreada, vinculados: vinculados.length }),
+        'Solicitud de acceso aprobada: código de activación generado',
+        req.ip || null,
+      ]
+    ).catch((error) => console.error('[AUDITORIA] solicitud_acceso:', error.message));
+    sheetsSyncManager.enqueueTable('cuentas');
+    if (vinculados.length) sheetsSyncManager.enqueueTable('jugadores');
+    await sheetsSyncManager.flush().catch((e) => console.error('[solicitudes-acceso] flush Sheets:', e.message));
+
+    // Por seguridad el código va al teléfono que ya tenía la cuenta, no al de la solicitud.
+    const telefonoCuenta = digitosTelefono(cuenta.prefijo_tel, cuenta.telefono);
+    return res.json({
+      ok: true,
+      estado: 'aprobada',
+      cuenta_creada: cuentaCreada,
+      codigo,
+      expira_en: expiraEn,
+      vigencia_horas: CODIGO_ACTIVACION_HORAS,
+      rut: cuenta.rut,
+      nombre: nombreCorto(cuenta),
+      telefono: telefonoCuenta || `56${d.telefono}`,
+      telefono_distinto: Boolean(telefonoCuenta) && telefonoCuenta.slice(-9) !== String(d.telefono || '').slice(-9),
+      vinculados,
+      omitidos,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('[POST /api/solicitudes-acceso/:id/resolver]', err);
+    return res.status(500).json({ error: 'No se pudo resolver la solicitud.' });
+  } finally {
+    client.release();
+  }
 });
 
 // ==========================================
@@ -15008,6 +15318,10 @@ app.listen(PORT, () => {
 
   ensureSolicitudesBajaTable().catch((error) => {
     console.error('❌ Error verificando tabla solicitudes_baja_jugador:', error.message);
+  });
+
+  ensureSolicitudesAccesoTable().catch((error) => {
+    console.error('❌ Error verificando tabla solicitudes_acceso:', error.message);
   });
 
   ensureStaffTable().then(ensureMayusculasPersonas).catch((error) => {

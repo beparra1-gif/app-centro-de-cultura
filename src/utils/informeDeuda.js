@@ -74,13 +74,18 @@ const mesesCondonados = (pagos = [], tipo) => {
   return porRut;
 };
 
-const estadosDelAnio = ({ inicio, deuda, exento, limite, mesActual, condonados = new Set() }) => {
+// actual: lo abonado del mes en curso (App.jsx lo calcula para todos).
+const estadosDelAnio = ({ inicio, deuda, exento, limite, mesActual, actual, condonados = new Set() }) => {
   const morosos = new Set(deuda?.mesesMorosos || []);
   const parciales = new Set(deuda?.mesesParciales || []);
   return MESES_INFORME.map((nombre, i) => {
     const mes = i + 1;
     if (mes < inicio) return 'no-aplica';
-    if (mes === mesActual) return 'en-curso';
+    if (mes === mesActual) {
+      if (exento) return 'exento';
+      if (actual?.completo) return condonados.has(mes) ? 'condonado' : 'pagado';
+      return 'en-curso';
+    }
     if (mes > limite) return 'futuro';
     if (exento) return 'exento';
     if (parciales.has(nombre)) return 'parcial';
@@ -108,7 +113,7 @@ export const construirInformeDeportistas = ({ jugadores = [], morosos = [], pago
         rama: String(j.rama || '').trim().toUpperCase() || 'SIN RAMA',
         categoria: String(j.categoria || '').trim().toUpperCase() || 'SIN CATEGORÍA',
         beca: obtenerPorcentajeBeca(j),
-        estados: estadosDelAnio({ inicio: inicioCobroJugador(j), deuda, exento, limite, mesActual, condonados: condonadosPorRut.get(normalizarRut(j.rut_jugador)) }),
+        estados: estadosDelAnio({ inicio: inicioCobroJugador(j), deuda, exento, limite, mesActual, actual: morosos?.mesEnCurso?.get(normalizarRut(j.rut_jugador)), condonados: condonadosPorRut.get(normalizarRut(j.rut_jugador)) }),
         mesesDeuda: Number(deuda?.mesesDeuda || 0),
         montoDeuda: Number(deuda?.montoDeuda || 0),
         // Meses adeudados de años anteriores (incluidos en mesesDeuda) y matrícula vencida.
@@ -133,7 +138,7 @@ export const construirInformeSocios = ({ cuentas = [], sociosMorosos = [], pagos
         nombres: c.nombres || '',
         apellido: `${c.apellido_paterno || ''} ${c.apellido_materno || ''}`.trim(),
         fechaNacimiento: c.fecha_nacimiento || '',
-        estados: estadosDelAnio({ inicio: inicioCobroSocio(c), deuda, exento: false, limite, mesActual, condonados: condonadosPorRut.get(normalizarRut(c.rut)) }),
+        estados: estadosDelAnio({ inicio: inicioCobroSocio(c), deuda, exento: false, limite, mesActual, actual: sociosMorosos?.mesEnCurso?.get(normalizarRut(c.rut)), condonados: condonadosPorRut.get(normalizarRut(c.rut)) }),
         mesesDeuda: Number(deuda?.mesesDeuda || 0),
         montoDeuda: Number(deuda?.montoDeuda || 0),
         mesesAnteriores: (deuda?.deudaAnterior || []).reduce((s, d) => s + d.meses.length, 0),

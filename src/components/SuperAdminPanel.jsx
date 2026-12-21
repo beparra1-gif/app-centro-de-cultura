@@ -424,9 +424,13 @@ function SuperAdminPanel({
   useEffect(() => {
     if (vistaAdmin !== 'inicio' || !(esAdmin || esSuperAdmin)) return undefined;
     let activo = true;
-    api.solicitudesJugadorAPI.listar('pendiente')
-      .then((lista) => { if (activo) setSolicitudesPendientes(Array.isArray(lista) ? lista.length : 0); })
-      .catch(() => {});
+    // Altas propuestas por el staff + accesos pedidos desde la portada.
+    Promise.all([
+      api.solicitudesJugadorAPI.listar('pendiente').catch(() => []),
+      api.solicitudesAccesoAPI.listar('pendiente').catch(() => []),
+    ]).then((listas) => {
+      if (activo) setSolicitudesPendientes(listas.reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0));
+    });
     api.certificadosAPI.listar('pendiente')
       .then((lista) => { if (activo) setCertificadosPendientes(Array.isArray(lista) ? lista.length : 0); })
       .catch(() => {});

@@ -52,7 +52,7 @@ const TEXTO_ESTADO_MES = {
 // actual y etiqueta accesible ("Marzo: por pagar").
 function MesBox({ mesNumero, nombre, estado, seleccionado, esActual, onClick, faltante = 0 }) {
   const Icono = estado === 'pagado' ? Check : (estado === 'en-revision' ? Clock : null);
-  const textoEstado = TEXTO_ESTADO_MES[estado] || estado;
+  const textoEstado = esActual && estado === 'futuro-calendario' ? 'en curso, por pagar' : (TEXTO_ESTADO_MES[estado] || estado);
   return (
     <button
       type="button"
@@ -1166,6 +1166,7 @@ function PerfilTesoreriaPanel({
           ['mes-en-revision', 'En revisión'],
           ['mes-parcial', 'Abono parcial'],
           ['mes-pendiente', 'Por pagar'],
+          ['mes-en-curso', 'Mes en curso'],
           ['mes-futuro-calendario', 'Próximos'],
         ].map(([clase, texto]) => (
           <span key={clase} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>

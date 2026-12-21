@@ -8,7 +8,7 @@ import { OPCIONES_ORDEN, opcionesOrdenMenu, ordenarPersonas } from '../utils/ord
 import { hoyLocalISO } from '../utils/fechas';
 import { mismoTexto, unicosSinMayusculas } from '../utils/texto';
 import {
-  ANIO_INFORME, ETIQUETA_ESTADO, MESES_INFORME, agruparPorCategoria, construirInformeDeportistas, construirInformeSocios,
+  ANIO_INFORME, ETIQUETA_ESTADO, MESES_INFORME, agruparPorCategoria, construirInformeDeportistas, construirInformeSocios, limitesInforme,
   filtrarInforme, ordenarCategorias,
 } from '../utils/informeDeuda';
 
@@ -23,6 +23,7 @@ const ORDEN_INICIAL = { orden: 'deuda', dir: 'desc' };
 const accesoFila = (f) => ({ nombre: f.nombres || f.nombre, apellido: f.apellido, fechaNacimiento: f.fechaNacimiento, categoria: f.categoria, deuda: f.montoDeuda || f.mesesDeuda });
 
 function FilaPersona({ f, mostrarCategoria = false, sinMontos = false }) {
+  const { mesActual } = limitesInforme();
   return (
     <tr>
       <th scope="row" className="id-nombre">
@@ -33,7 +34,7 @@ function FilaPersona({ f, mostrarCategoria = false, sinMontos = false }) {
         {f.matricula && <span className="id-beca"> · matrícula {ANIO_INFORME} pendiente</span>}
       </th>
       {f.estados.map((e, i) => (
-        <td key={MESES_INFORME[i]} className={`id-celda id-${e}`} title={`${MESES_INFORME[i]}: ${ETIQUETA_ESTADO[e]}`}>
+        <td key={MESES_INFORME[i]} className={`id-celda id-${e}${i + 1 === mesActual ? ' id-actual' : ''}`} title={`${MESES_INFORME[i]}: ${ETIQUETA_ESTADO[e]}`}>
           {SIMBOLO[e]}
         </td>
       ))}
@@ -226,7 +227,7 @@ export default function InformeDeudaPanel({ jugadores = [], cuentas = [], moroso
               <thead>
                 <tr>
                   <th scope="col" className="id-nombre">Nombre</th>
-                  {MESES_INFORME.map((m) => <th key={m} scope="col" className="id-mes">{m}</th>)}
+                  {MESES_INFORME.map((m, i) => <th key={m} scope="col" className={`id-mes${i + 1 === limitesInforme().mesActual ? ' id-actual' : ''}`}>{m}</th>)}
                   <th scope="col" className="id-num">Meses</th>
                   {!sinMontos && <th scope="col" className="id-num">Monto</th>}
                 </tr>

@@ -45,6 +45,10 @@
   --estado-futuro-fondo: #f1f4f8;
   --estado-futuro-texto: #555C68;
   --estado-futuro-borde: #d5dbe4;
+  /* Mes en curso (aún no vence): violeta, distinto de pagado y de por pagar. */
+  --estado-encurso-fondo: rgba(175, 82, 222, 0.14);
+  --estado-encurso-texto: #6B2A8C;
+  --estado-encurso-borde: rgba(175, 82, 222, 0.55);
 
   /* Espaciados */
   --space-xs: 4px;
@@ -95,6 +99,9 @@ body {
   --estado-futuro-fondo: rgba(255,255,255,0.06);
   --estado-futuro-texto: #9aa3b2;
   --estado-futuro-borde: rgba(255,255,255,0.14);
+  --estado-encurso-fondo: rgba(191, 90, 242, 0.18);
+  --estado-encurso-texto: #E0B3FF;
+  --estado-encurso-borde: rgba(191, 90, 242, 0.6);
   --azul-electrico: #409CFF;
   --verde-victoria: #30D158;
   --rojo-alerta: #FF6961;
@@ -952,7 +959,10 @@ button,
   border-color: var(--azul-electrico);
   box-shadow: 0 0 0 4px rgba(0,122,255,0.12);
 }
+/* A 360px el ancho propio del input aplastaba el ícono hasta 0. */
+.input-group-login svg { flex-shrink: 0; }
 .input-group-login input { 
+  min-width: 0;
   border: none; background: transparent; flex: 1; 
   margin-left: 10px; font-size: 15px; color: var(--texto-principal); outline: none; 
 }
@@ -4116,6 +4126,7 @@ body.con-barra-pago .ios-main { padding-bottom: 190px !important; }
   --blanco-tarjeta: #ffffff; --fondo-input: #f3f4f6; --texto-principal: #1c1c1e; --texto-secundario: #6b7280;
   --texto-heading: #0b1d3a; --borde-suave: rgba(0,0,0,0.08);
   --estado-pagado-texto: #137a39; --estado-pendiente-texto: #b3261e; --estado-revision-texto: #8a5300; --estado-parcial-texto: #0a58ca;
+  --estado-encurso-fondo: rgba(175, 82, 222, 0.14); --estado-encurso-texto: #6B2A8C; --estado-encurso-borde: rgba(175, 82, 222, 0.55);
 }
 .id-informe.id-exportando thead th { position: static; }
 @media (max-width: 700px) {
@@ -5447,3 +5458,71 @@ input[type="file"]::file-selector-button { font: inherit; font-size: 14px; font-
   .ios-bottom-nav { gap: 2px; padding-left: 4px; padding-right: 4px; }
   .ios-bottom-nav .nav-item { flex: 1 1 0; min-width: 0; width: auto; }
 }
+
+/* Solicitud de acceso desde la portada (SolicitudAcceso.jsx). Va dentro de
+   .hero-panel, que pinta de blanco a todos sus hijos: cada texto necesita su
+   propio color. */
+.sa-form { text-align: left; color: var(--texto-principal); }
+/* También las líneas internas del ícono: currentColor se resuelve en cada <path>. */
+.sa-form svg, .sa-form svg *, .sa-listo svg, .sa-listo svg * { color: inherit; }
+.sa-legend, .sa-etiqueta { display: block; margin: 14px 0 6px; padding: 0; font-size: 13px; font-weight: 700; color: var(--texto-principal); }
+.sa-tipos, .sa-deportistas-form { margin: 0; padding: 0; border: 0; min-width: 0; }
+/* Apoderado/a (la más común) arriba a lo ancho: en 3 columnas no cabía a 360px. */
+.sa-tipos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sa-tipos .sa-tipo:first-of-type { grid-column: 1 / -1; }
+.sa-tipos .sa-legend { grid-column: 1 / -1; margin-top: 4px; }
+.sa-tipo { position: relative; display: flex; align-items: center; justify-content: center; min-height: var(--toque-min); padding: 6px; border-radius: 12px; border: 1px solid var(--borde-suave); background: var(--fondo-input); color: var(--texto-principal); font-size: 13px; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; }
+.sa-tipo input { position: absolute; opacity: 0; pointer-events: none; }
+.sa-tipo.activo { background: var(--azul-marino); border-color: var(--azul-marino); color: #fff; }
+.sa-tipo:focus-within { outline: 3px solid var(--azul-electrico); outline-offset: 2px; }
+.sa-prefijo { margin-left: 10px; font-size: 15px; color: var(--texto-secundario); }
+.sa-form .input-group-login .sa-prefijo + input { margin-left: 6px; }
+/* RUT arriba (con quitar al lado) y nombre abajo: a 360px dos columnas cortaban el RUT. */
+.sa-fila-dep { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-bottom: 12px; }
+.sa-fila-dep input + input { grid-column: 1 / -1; grid-row: 2; }
+.sa-fila-dep .sa-quitar { grid-column: 2; grid-row: 1; }
+.sa-fila-dep input { min-width: 0; box-sizing: border-box; padding: 12px; border-radius: 14px; border: 1px solid var(--borde-suave); background: var(--fondo-input); color: var(--texto-principal); font-size: 15px; font-family: inherit; }
+.sa-fila-dep input:focus { outline: none; border-color: var(--azul-electrico); box-shadow: 0 0 0 4px rgba(0,122,255,0.12); }
+.sa-quitar { display: inline-flex; align-items: center; justify-content: center; width: var(--toque-min); height: var(--toque-min); border: none; border-radius: 12px; background: none; color: var(--texto-secundario); cursor: pointer; }
+.sa-agregar { display: inline-flex; align-items: center; gap: 6px; min-height: var(--toque-min); padding: 0; border: none; background: none; color: var(--azul-electrico); font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.sa-acepta { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; font-size: 14px; line-height: 1.4; color: var(--texto-principal); cursor: pointer; }
+.sa-acepta input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--azul-marino); }
+.sa-aviso { margin-top: 6px; }
+.sa-aviso-resumen { display: inline-flex; align-items: center; min-height: 32px; font-size: 13px; font-weight: 700; color: var(--azul-electrico); cursor: pointer; }
+.sa-aviso-texto { max-height: 220px; overflow-y: auto; margin-top: 6px; padding: 10px 12px; border-radius: 12px; background: var(--fondo-input); color: var(--texto-secundario); }
+.sa-aviso-texto p { margin: 0 0 8px; font-size: 12px; line-height: 1.5; color: var(--texto-secundario); }
+.sa-aviso-texto strong { color: var(--texto-principal); }
+.sa-error { margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--estado-pendiente-fondo); color: var(--estado-pendiente-texto); font-size: 13px; font-weight: 700; }
+.sa-trampa { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.sa-listo { text-align: center; color: var(--texto-principal); }
+.sa-listo-icono { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 50%; background: var(--estado-pagado-fondo); color: var(--estado-pagado-texto); }
+.sa-pasos { margin: 0 auto; padding-left: 22px; max-width: 280px; text-align: left; }
+.sa-pasos li { font-size: 14px; line-height: 1.7; color: var(--texto-principal); }
+
+/* Bandeja del admin (SolicitudesAccesoAdmin.jsx) en Usuarios y Cuentas. */
+.sa-solicitud { padding: 12px 0; border-top: 1px solid var(--borde); }
+.sa-chip { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 10px; background: var(--estado-parcial-fondo); color: var(--estado-parcial-texto); font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.sa-deportistas { display: grid; gap: 10px; margin: 10px 0; padding: 0; list-style: none; }
+.sa-deportistas li { display: flex; flex-direction: column; gap: 4px; }
+.sa-check { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 32px; font-weight: 700; color: var(--texto-principal); }
+.sa-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--azul-marino); }
+.sa-rut { font-weight: 400; font-size: 13px; color: var(--texto-secundario); }
+.sa-tag { align-self: flex-start; padding: 3px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; }
+.sa-tag.ok { background: var(--estado-pagado-fondo); color: var(--estado-pagado-texto); }
+.sa-tag.aviso { background: var(--estado-revision-fondo); color: var(--estado-revision-texto); }
+.sa-tag.neutro { background: var(--estado-futuro-fondo); color: var(--estado-futuro-texto); }
+.sa-texto-aviso { color: var(--estado-revision-texto); font-weight: 700; }
+.sa-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sa-aprobada { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--borde); }
+.sa-codigo { letter-spacing: 3px; font-variant-numeric: tabular-nums; }
+.sa-wsp { justify-self: start; text-decoration: none; }
+
+/* Mes en curso en Tesorería: color propio aunque ya esté pagado (el ✓, el
+   reloj o el "falta" de adentro dicen cómo va). */
+.mes-en-curso { background-color: var(--estado-encurso-fondo); border: 1px solid var(--estado-encurso-borde); }
+.mes-box.mes-actual:not(.seleccionado):not(.mes-futuro-preingreso) {
+  background-color: var(--estado-encurso-fondo); color: var(--estado-encurso-texto);
+  border-color: var(--estado-encurso-borde); box-shadow: inset 0 0 0 1px var(--estado-encurso-borde);
+}
+.id-en-curso, .id-celda.id-actual { background: var(--estado-encurso-fondo); color: var(--estado-encurso-texto); box-shadow: none; }
+.id-tabla thead th.id-actual { background: linear-gradient(var(--estado-encurso-fondo), var(--estado-encurso-fondo)), var(--blanco-tarjeta); color: var(--estado-encurso-texto); }

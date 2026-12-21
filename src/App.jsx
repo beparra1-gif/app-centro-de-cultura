@@ -863,6 +863,10 @@ function App() {
     });
 
     const morosos = [];
+    // Mes en curso (aún no vence, no es deuda): lo abonado por cada uno, para
+    // que los informes muestren quién ya lo pagó. Viaja como propiedad de la lista.
+    const mesEnCurso = new Map();
+    const mesHoy = limiteMesDeudaDe(ANIO_COBRO) + 1;
 
     (jugadores || []).forEach((jugador) => {
       const rutJugadorNorm = normalizarRutComparacion(jugador.rut_jugador || '');
@@ -933,6 +937,10 @@ function App() {
         }
       });
 
+      if (mesHoy <= 12 && mesHoy >= inicioCobroDe(ANIO_COBRO)) {
+        const claveHoy = claveMesAnio(ANIO_COBRO, mesHoy);
+        mesEnCurso.set(rutJugadorNorm, resumirAbonosMes(pagosPorMes.get(claveHoy) || [], cuotaDelMes(claveHoy)));
+      }
       if (mesesDeuda <= 0 && !matricula) return;
       const cuentaApoderado = cuentaPorRut.get(normalizarRutComparacion(jugador.rut_apoderado))
         || cuentaPorCorreo.get(normalizarCorreo(jugador.correo_apoderado));
@@ -975,7 +983,9 @@ function App() {
       });
     });
 
-    return morosos.sort((a, b) => b.montoDeuda - a.montoDeuda);
+    const lista = morosos.sort((a, b) => b.montoDeuda - a.montoDeuda);
+    lista.mesEnCurso = mesEnCurso;
+    return lista;
   };
 
   // Hermana de construirMorososDesdePagos pero para la cuota de SOCIO, que no
@@ -1090,6 +1100,7 @@ function App() {
     };
 
     const socios = [];
+    const mesEnCurso = new Map(); // ver construirMorososDesdePagos
     (cuentas || []).filter((cuenta) => Boolean(cuenta?.es_socio)).forEach((cuenta) => {
       const rutSocioNorm = normalizarRutComparacion(cuenta.rut || '');
       if (!rutSocioNorm) return;
@@ -1140,6 +1151,10 @@ function App() {
         montoDeudaSocio += delAnio.monto;
         if (anio < ANIO_COBRO && delAnio.meses.length) deudaAnterior.push(delAnio);
       });
+      const mesHoy = limiteMesDeudaDe(ANIO_COBRO) + 1;
+      if (mesHoy <= 12 && mesHoy >= getMesIngresoSocio(cuenta, ANIO_COBRO)) {
+        mesEnCurso.set(rutSocioNorm, resumirAbonosMes(pagosPorMes.get(claveMesAnio(ANIO_COBRO, mesHoy)) || [], obtenerCuotaSocioDelMes(ANIO_COBRO, mesHoy)));
+      }
       if (mesesDeuda <= 0) return;
 
       const telefonoCuenta = String(cuenta.telefono || '').trim();
@@ -1162,7 +1177,9 @@ function App() {
       });
     });
 
-    return socios.sort((a, b) => b.montoDeuda - a.montoDeuda);
+    const lista = socios.sort((a, b) => b.montoDeuda - a.montoDeuda);
+    lista.mesEnCurso = mesEnCurso;
+    return lista;
   };
 
   // El backend devuelve dia_citacion como timestamp ISO (columna DATE serializada

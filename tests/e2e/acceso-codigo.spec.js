@@ -94,7 +94,7 @@ test('código incorrecto descuenta intentos', async ({ request }) => {
   expect((await r.json()).error).toMatch(/Te quedan 4 intentos/);
 });
 
-test('cuenta sin correo real: ofrece WhatsApp del club', async ({ page }) => {
+test('cuenta sin correo real: lleva a solicitar el código al club', async ({ page }) => {
   await pool.query("UPDATE cuentas SET correo = 'pendiente-99700007@actualizar.local' WHERE rut = $1", [CUENTAS.mesa.rut]);
   await abrirIngreso(page);
   await page.getByRole('button', { name: /Primera vez u olvidaste/ }).click();
@@ -103,5 +103,6 @@ test('cuenta sin correo real: ofrece WhatsApp del club', async ({ page }) => {
   await page.getByPlaceholder('RUT').fill(CUENTAS.mesa.rut);
   await page.getByRole('button', { name: 'Enviar código a mi correo' }).click();
   await expect(page.getByText(/No encontramos un correo registrado/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Escribir al club por WhatsApp' })).toBeVisible();
+  await page.getByRole('button', { name: 'Solicitar mi código al club' }).click();
+  await expect(page.getByRole('heading', { name: 'Solicita tu acceso' })).toBeVisible();
 });

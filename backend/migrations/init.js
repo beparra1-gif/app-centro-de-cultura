@@ -339,6 +339,23 @@ const createSchema = async () => {
         resuelto_at TIMESTAMP
       )
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS solicitudes_acceso (
+        id SERIAL PRIMARY KEY,
+        tipo VARCHAR(20) NOT NULL,
+        rut VARCHAR(20) NOT NULL,
+        datos JSONB NOT NULL,
+        estado VARCHAR(20) NOT NULL DEFAULT 'pendiente',
+        ip VARCHAR(64),
+        cuenta_id INT,
+        resuelto_por_rut VARCHAR(20),
+        motivo_rechazo TEXT,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW(),
+        resuelto_at TIMESTAMP
+      )
+    `);
+    await pool.query("CREATE UNIQUE INDEX IF NOT EXISTS ux_solicitudes_acceso_pendiente ON solicitudes_acceso (rut) WHERE estado = 'pendiente'");
     console.log('✅ Columnas extendidas de perfiles y mensualidad verificadas en cuentas');
 
     await pool.query(`ALTER TABLE partidos_live ADD COLUMN IF NOT EXISTS logo_local_url VARCHAR(255)`);

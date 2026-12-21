@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import useModalAccesible from '../utils/useModalAccesible';
 import FichaProfesor from './FichaProfesor';
 import CuentaTransferencia from './CuentaTransferencia';
+import SolicitudAcceso from './SolicitudAcceso';
 import { CUENTA_DEPORTISTAS } from '../legal/cuentasBancarias';
 import { CONDICIONES_DONACIONES, VERSION_DONACIONES } from '../legal/donaciones';
 import { Bell, ChevronLeft, HandHeart, Handshake, Info, X, ExternalLink, Eye, EyeOff, Lock, Mail, MapPin, MessageCircle, Trophy, User, Users } from 'lucide-react';
@@ -65,10 +66,11 @@ function ContenidoComunicacion({ texto }) {
 
 // Primer ingreso / "Olvidé mi contraseña": código de 6 dígitos al correo
 // registrado (POST /api/auth/solicitar-codigo y /api/auth/canjear-codigo).
-// Si la cuenta no tiene correo o el envío no está configurado, ofrece
-// escribir al club por WhatsApp (el mecanismo anterior).
-function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, onListo, onWhatsApp }) {
-  const [paso, setPaso] = useState(pasoInicial || 'pedir');
+// Si la cuenta no tiene correo o el envío no está configurado, ofrece la
+// solicitud de acceso (SolicitudAcceso): el club aprueba y manda el código.
+// pasoInicial 'club' abre directo "Tengo un código del club".
+function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, onListo, onSolicitar }) {
+  const [paso, setPaso] = useState(pasoInicial === 'club' ? 'canjear' : (pasoInicial || 'pedir'));
   const [destino, setDestino] = useState(destinoInicial || '');
   const [codigo, setCodigo] = useState('');
   const [nuevaClave, setNuevaClave] = useState('');
@@ -76,7 +78,7 @@ function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, o
   const [enviando, setEnviando] = useState(false);
   const [sinCorreo, setSinCorreo] = useState('');
   // true = el código lo entregó el club (WhatsApp/en persona), no llegó al correo.
-  const [codigoDelClub, setCodigoDelClub] = useState(false);
+  const [codigoDelClub, setCodigoDelClub] = useState(pasoInicial === 'club');
   // Mientras el club no tenga SMTP, el código se pide solo por WhatsApp.
   // null = consultando (se muestra la versión WhatsApp, la más segura).
   const [porCorreo, setPorCorreo] = useState(null);
@@ -187,14 +189,10 @@ function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, o
       <div className="login-form-real fade-in" style={{ borderRadius: 'var(--radius-lg)' }}>
         <h4 className="login-form-title">Primer ingreso o clave olvidada</h4>
         <p className="acceso-codigo-ayuda">
-          Pide tu código de activación al club por WhatsApp. Cuando lo tengas, elige
+          Pide tu código al club con tus datos. Cuando te llegue por WhatsApp, elige
           <strong> “Tengo un código del club”</strong> y crea tu contraseña.
         </p>
-        <div className="input-group-login">
-          <User size={18} color="var(--gris-secundario)" strokeWidth={1.5} />
-          <input type="text" placeholder="RUT (opcional, para el mensaje)" value={rut} onChange={(e) => setRut(e.target.value)} />
-        </div>
-        <button type="button" className="btn-electric mt-20" onClick={onWhatsApp}>Pedir código por WhatsApp</button>
+        <button type="button" className="btn-electric mt-10" onClick={onSolicitar}>Solicitar mi código</button>
         <button type="button" className="btn-secondary mt-10" onClick={() => { setCodigoDelClub(true); setPaso('canjear'); }}>
           Tengo un código del club
         </button>
@@ -216,13 +214,14 @@ function AccesoConCodigo({ rut, setRut, pasoInicial, destinoInicial, onVolver, o
       {sinCorreo && (
         <div className="acceso-codigo-aviso" role="status">
           <p>{sinCorreo}</p>
-          <button type="button" className="btn-secondary" onClick={onWhatsApp}>Escribir al club por WhatsApp</button>
+          <button type="button" className="btn-secondary" onClick={onSolicitar}>Solicitar mi código al club</button>
         </div>
       )}
       <button type="submit" className="btn-electric mt-20" disabled={enviando}>{enviando ? 'Enviando…' : 'Enviar código a mi correo'}</button>
       <button type="button" className="btn-secondary mt-10" onClick={() => { setCodigoDelClub(true); setPaso('canjear'); }}>
         Tengo un código del club
       </button>
+      <button type="button" className="btn-volver-texto" onClick={onSolicitar}>¿No tienes cuenta? Solicita tu acceso</button>
       <button type="button" className="btn-volver-texto mt-15" onClick={onVolver}>
         <ChevronLeft size={16} /> Volver al ingreso
       </button>
@@ -533,9 +532,21 @@ function PublicFacadePanel({
     try { return !sessionStorage.getItem('bienvenidaVista'); } catch { return true; }
   });
   useEffect(() => { try { sessionStorage.setItem('bienvenidaVista', '1'); } catch { /* modo privado */ } }, []);
-  // null = formulario de ingreso normal; 'pedir' | 'canjear' = acceso con
-  // código por correo (AccesoConCodigo).
-  const [modoCodigo, setModoCodigo] = useState(null);
+  // null = formulario de ingreso normal; 'pedir' | 'canjear' | 'club' = acceso
+  // con código (AccesoConCodigo); 'solicitar' = solicitud de acceso al club.
+  // ?acceso=solicitar es el enlace que el club comparte con las familias.
+  const [modoCodigo, setModoCodigo] = useState(() => (
+    new URLSearchParams(window.location.search).get('acceso') === 'solicitar' ? 'solicitar' : null
+  ));
+  useEffect(() => {
+    if (modoCodigo !== 'solicitar') return;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('acceso');
+    window.history.replaceState(null, '', `${window.location.pathname}${params.toString() ? `?${params}` : ''}`);
+    abrirFormularioLogin('socios');
+  // Solo al cargar: el enlace abre directo el formulario.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [destinoCodigo, setDestinoCodigo] = useState('');
   // Torneo en curso marcado "Mostrar en la portada": sin él no hay botón de visitas.
   const [torneoPortada, setTorneoPortada] = useState(null);
@@ -613,17 +624,6 @@ function PublicFacadePanel({
     window.open(`https://wa.me/56953297869?text=${mensaje}`, '_blank');
   };
 
-  // Respaldo cuando la cuenta no tiene correo registrado (o el envío de
-  // correos no está configurado): escribir al club por WhatsApp para que
-  // restablezca la clave desde Usuarios y Cuentas.
-  const abrirRecuperarClave = () => {
-    const rut = String(rutInput || '').trim();
-    const mensaje = encodeURIComponent(
-      `Hola! Necesito mi código de activación para entrar a la app del club (primer ingreso o clave olvidada).${rut ? ` Mi RUT es: ${rut}.` : ''}`
-    );
-    window.open(`https://wa.me/56953297869?text=${mensaje}`, '_blank');
-  };
-
   return (
     <>
       {vistaPublica === 'inicio' && !mostrarFormularioLogin && (
@@ -695,6 +695,8 @@ function PublicFacadePanel({
                 </button>
               </div>
             </div>
+          ) : modoCodigo === 'solicitar' ? (
+            <SolicitudAcceso onVolver={salirModoCodigo} onTengoCodigo={() => setModoCodigo('club')} />
           ) : modoCodigo ? (
             <AccesoConCodigo
               key={`${modoCodigo}-${codigoCorreoPendiente?.solicitadoEn || 0}`}
@@ -704,7 +706,7 @@ function PublicFacadePanel({
               destinoInicial={destinoCodigo}
               onVolver={salirModoCodigo}
               onListo={() => { setPassInput(''); salirModoCodigo(); }}
-              onWhatsApp={abrirRecuperarClave}
+              onSolicitar={() => setModoCodigo('solicitar')}
             />
           ) : tipoLoginSeleccionado === 'invitado' && torneoPortada ? (
             <form className="login-form-real fade-in" onSubmit={entrarAlTorneo} style={{ borderRadius: 'var(--radius-lg)' }}>

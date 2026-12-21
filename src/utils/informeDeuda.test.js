@@ -27,6 +27,16 @@ describe('construirInformeDeportistas', () => {
     expect(ana).toMatchObject({ rama: 'FEMENINA', categoria: 'SUB-13', mesesDeuda: 2, montoDeuda: 45000 });
   });
 
+  it('mes en curso: si ya lo pagaron se ve pagado; si no, sigue "en curso"', () => {
+    const conMes = Object.assign([...morosos], {
+      mesEnCurso: new Map([['99700102K', { completo: true }], ['997001011', { completo: false, abonado: 5000 }]]),
+    });
+    const porNombre = (n) => construirInformeDeportistas({ jugadores, morosos: conMes, hoy: HOY }).find((f) => f.nombre === n);
+    expect(porNombre('Beto Dos').estados[10]).toBe('pagado');
+    expect(porNombre('Ana Uno').estados[10]).toBe('en-curso');
+    expect(porNombre('Cata Tres').estados[10]).toBe('exento');
+  });
+
   it('beca 100% aparece como exento, no como pagado', () => {
     expect(filas.find((f) => f.nombre === 'Cata Tres').estados.slice(0, 10).every((e) => e === 'exento')).toBe(true);
   });
