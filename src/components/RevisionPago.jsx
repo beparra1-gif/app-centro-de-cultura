@@ -17,7 +17,8 @@ const pesos = (n) => `$${Math.round(Number(n) || 0).toLocaleString('es-CL')}`;
 // registra hasta "Enviar a Tesorería".
 export default function RevisionPago({ bloques, comprobantes, cuentasSinComprobante, error, enviando, onAgregar, onQuitarComprobante, onEnviar, onCerrar }) {
   useModalAccesible(true, () => { if (!enviando) onCerrar(); });
-  const totalMeses = bloques.reduce((s, b) => s + b.lineas.reduce((n, l) => n + (l.meses?.length || 0), 0), 0);
+  // Meses de calendario (oct y nov en dos cuentas son 2 meses, no 4); el detalle por cuenta va en cada bloque.
+  const totalMeses = new Set(bloques.flatMap((b) => b.lineas.flatMap((l) => (l.meses || []).map((m) => m.etiqueta ?? m)))).size;
   const totalComprobantes = bloques.reduce((s, b) => s + (comprobantes[b.id] || []).length, 0);
 
   const agregar = (bloque, lista) => {

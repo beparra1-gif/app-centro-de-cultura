@@ -35,15 +35,17 @@ const avisoValidacion = (pagos, estado) => {
   const total = pagos.reduce((suma, p) => suma + Number(p.monto_total_pagado || 0), 0);
   const porConcepto = new Map();
   for (const p of pagos) {
-    const concepto = p.concepto_pago || 'Pago';
+    // 'Mensualidad Socio' es el nombre interno; la familia lo ve como en la app.
+    const concepto = p.concepto_pago === 'Mensualidad Socio' ? 'Cuota de socio' : (p.concepto_pago || 'Pago');
     if (!porConcepto.has(concepto)) porConcepto.set(concepto, new Set());
     if (p.meses_correspondientes) porConcepto.get(concepto).add(p.meses_correspondientes);
   }
   const resumen = [...porConcepto].map(([concepto, meses]) => (meses.size ? `${concepto}: ${[...meses].join(', ')}` : concepto)).join(' · ');
   const uno = pagos.length === 1;
   const cuerpo = aprobado
-    ? (uno ? `Se registró y aprobó tu pago: ${resumen} · ${pesos(total)}.` : `Se registraron y aprobaron ${pagos.length} pagos por ${pesos(total)}: ${resumen}.`)
-    : `${uno ? 'Tu pago fue rechazado' : `Se rechazaron ${pagos.length} pagos por ${pesos(total)}`}: ${resumen}${uno ? ` · ${pesos(total)}` : ''}. Revisa el comprobante o contacta a tesorería.`;
+    // Sin "N pagos": socio + hijo en oct y nov son 4 registros, pero la familia pagó 2 meses.
+    ? (uno ? `Se registró y aprobó tu pago: ${resumen} · ${pesos(total)}.` : `Se aprobaron tus pagos por ${pesos(total)}: ${resumen}.`)
+    : `${uno ? 'Tu pago fue rechazado' : `Se rechazaron tus pagos por ${pesos(total)}`}: ${resumen}${uno ? ` · ${pesos(total)}` : ''}. Revisa el comprobante o contacta a tesorería.`;
   return {
     titulo: `${uno ? 'Pago' : 'Pagos'} ${aprobado ? (uno ? 'aprobado' : 'aprobados') : (uno ? 'rechazado' : 'rechazados')}`,
     cuerpo: cuerpo.length > LARGO_MAXIMO_AVISO ? `${cuerpo.slice(0, LARGO_MAXIMO_AVISO - 1)}…` : cuerpo,

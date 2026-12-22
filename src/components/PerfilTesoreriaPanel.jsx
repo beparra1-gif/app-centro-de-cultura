@@ -591,6 +591,12 @@ function PerfilTesoreriaPanel({
   const totalMatriculasSeleccionadas = matriculasAPagar.reduce((suma, m) => suma + m.faltante, 0);
   const totalSeleccionado = totalSocioSeleccionado + totalJugadorSeleccionado + totalMatriculasSeleccionadas;
   const totalMesesSeleccionados = mesesSocioSeleccionados.length + totalMesesOtrosSocios + totalMesesJugadorSeleccionados;
+  // Lo que se muestra son meses de calendario: socio + hijo en oct y nov son 2 meses, no 4.
+  const mesesCalendarioSeleccionados = new Set([
+    ...mesesSocioSeleccionados,
+    ...otrosSocios.flatMap((c) => mesesOtrosSocios[c.rut] || []),
+    ...pupilosActivos.flatMap((p) => mesesSeleccionados[p.rut] || []),
+  ].map(Number)).size;
   // Abono extra: se suma a los meses marcados (que se pagan completos). Se
   // reparte entre las cuotas marcadas (hijos y/o socio; van a cuentas
   // bancarias distintas, cada una con su parte) y completa lo adeudado del más
@@ -958,7 +964,7 @@ function PerfilTesoreriaPanel({
     })),
   ].filter((l) => l.meses.length > 0 || l.matricula);
   const totalAdeudado = lineasDeuda.reduce((suma, l) => suma + l.monto, 0);
-  const mesesAdeudados = lineasDeuda.reduce((suma, l) => suma + l.meses.length, 0);
+  const mesesAdeudados = new Set(lineasDeuda.flatMap((l) => l.meses).map(Number)).size; // meses de calendario
   // Panel contable: la familia ve el total de todos sus deportistas y cuotas;
   // Tesorería, el de la cuenta que está revisando.
   const deudaCabecera = esVistaAdmin ? { monto: montoDeudaTotal, meses: mesesAtraso } : { monto: totalAdeudado, meses: mesesAdeudados };
@@ -1644,7 +1650,7 @@ function PerfilTesoreriaPanel({
             onClick={() => checkoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           >
             <span>{[
-              totalMesesSeleccionados > 0 ? `${totalMesesSeleccionados} ${totalMesesSeleccionados === 1 ? 'mes' : 'meses'}` : '',
+              mesesCalendarioSeleccionados > 0 ? `${mesesCalendarioSeleccionados} ${mesesCalendarioSeleccionados === 1 ? 'mes' : 'meses'}` : '',
               matriculasAPagar.length > 0 ? 'matrícula' : '',
               repartoAbono.length > 0 ? 'abono' : '',
             ].filter(Boolean).join(' + ')} · ver detalle</span>

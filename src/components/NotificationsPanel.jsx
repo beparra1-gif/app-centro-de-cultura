@@ -26,7 +26,8 @@ function NotificationsPanel({
             <div key={notif.id} style={{ background: 'linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(248,250,255,0.96) 100%)', border: '1px solid rgba(255,255,255,0.72)', borderRadius: 'var(--radius-md)', padding: '12px', marginBottom: '8px', boxShadow: '0 10px 24px rgba(15,23,42,0.08)', animation: 'slideInRight 0.3s ease-out', opacity: notif.leida ? 0.6 : 1 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
                 <span style={{ fontWeight: '700', fontSize: '13px', color: 'var(--texto-principal)' }}>
-                  {notif.tipo === 'comentario' ? 'Comentario' : notif.tipo === 'rsvp' ? 'RSVP' : notif.tipo === 'comunicacion' ? 'Comunicación' : notif.tipo === 'pago' ? 'Pago' : notif.tipo === 'beca' ? 'Beca' : notif.tipo === 'ausencia' ? 'Ausencia' : 'Notificación'} {notif.titulo}
+                  {/* El título ya dice de qué se trata ("Pago aprobado"); el tipo solo si no hay título. */}
+                  {notif.titulo || (notif.tipo === 'comentario' ? 'Comentario' : notif.tipo === 'rsvp' ? 'RSVP' : notif.tipo === 'comunicacion' ? 'Comunicación' : notif.tipo === 'pago' ? 'Pago' : notif.tipo === 'beca' ? 'Beca' : notif.tipo === 'ausencia' ? 'Ausencia' : 'Notificación')}
                 </span>
                 <button onClick={() => onBorrar(notif)} style={{ background: 'rgba(120,120,128,0.10)', border: 'none', cursor: 'pointer', width: '30px', height: '30px', borderRadius: 'var(--radius-pill)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }} aria-label="Cerrar"><X size={14} /></button>
               </div>

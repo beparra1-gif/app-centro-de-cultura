@@ -91,7 +91,8 @@ test('tras aprobar, cada grilla y cada deuda se calculan por separado', async ({
   const mesesHijo = MESES_VENCIDOS - 1;
   await expect(page.getByText(new RegExp(`Cuota de socio · ${mesesSocio} meses`))).toBeVisible();
   await expect(page.getByText(new RegExp(`Mensualidad deportista · ${mesesHijo} meses`))).toBeVisible();
-  await expect(page.getByText(textoMesesAdeudados(mesesSocio + mesesHijo))).toBeVisible();
+  // Meses de calendario: los del socio (Mar ..) están dentro de los del hijo (Ene + Mar ..).
+  await expect(page.getByText(textoMesesAdeudados(mesesHijo))).toBeVisible();
   // La deuda del hijo usa la MISMA cuota que muestra su tarjeta (tarifa
   // socio+apoderado), no la cuota general.
   const cuotaTexto = await page.getByText(/Cuota vigente: \$[\d.]+ \/ mes/).first().innerText();

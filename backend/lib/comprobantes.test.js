@@ -47,14 +47,14 @@ describe('avisoValidacion', () => {
       pago('Mensualidad', 'ene-2026', 12000), pago('Mensualidad', 'ene-2026', 12000), pago('Mensualidad Socio', 'ene-2026', 21495),
     ], 'aprobado');
     expect(aviso.titulo).toBe('Pagos aprobados');
-    expect(aviso.cuerpo).toBe('Se registraron y aprobaron 3 pagos por $45.495: Mensualidad: ene-2026 · Mensualidad Socio: ene-2026.');
+    expect(aviso.cuerpo).toBe('Se aprobaron tus pagos por $45.495: Mensualidad: ene-2026 · Cuota de socio: ene-2026.');
   });
 
   it('rechazo de varios pagos y tope de largo', () => {
     const muchos = Array.from({ length: 60 }, (_, i) => pago(`Concepto ${i}`, `mes-${i}`, 1000));
     const aviso = avisoValidacion(muchos, 'rechazado');
     expect(aviso.titulo).toBe('Pagos rechazados');
-    expect(aviso.cuerpo.startsWith('Se rechazaron 60 pagos por $60.000: ')).toBe(true);
+    expect(aviso.cuerpo.startsWith('Se rechazaron tus pagos por $60.000: ')).toBe(true);
     expect(aviso.cuerpo.length).toBeLessThanOrEqual(500);
   });
 });
