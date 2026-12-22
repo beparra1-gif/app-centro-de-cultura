@@ -161,6 +161,7 @@ const {
   calcularEdad,
   setPool,
   resolverPermisosDeActor,
+  sonMismaFamilia,
 } = require('./security/auth');
 const { normalizarRol, ROLES_BASE } = require('./security/accessControl');
 const { esDuenoSistema, esRolPrivilegiado, revisarEdicionCuenta, revisarCreacionCuenta } = require('./security/duenos');
@@ -168,6 +169,8 @@ const { enviarCorreo, correoDisponible, enmascararCorreo, esCorreoReal } = requi
 const { planificarImportacion, parsearGidsPlanilla } = require('./lib/importarPagosPlanilla');
 const { planificarImportacionJugadores } = require('./lib/importarJugadoresPlanilla');
 const { prepararSolicitudAcceso } = require('./lib/solicitudAcceso');
+const { TIPOS_AUSENCIA, DOCUMENTOS_AUSENCIA, prepararAusencia, documentosPermitidos } = require('./lib/ausencias');
+const { prepararComprobantes, avisoValidacion, esPagoMigrado, conservarMarcaMigrado } = require('./lib/comprobantes');
 
 const app = express();
 let isSheetsSyncRunning = false;
@@ -2391,6 +2394,8 @@ const ensureCuentasMesInicioCobroColumn = async () => {
 const ensurePagosMensualidadesColumns = async () => {
   const ddl = [
     `ALTER TABLE pagos_mensualidades ADD COLUMN IF NOT EXISTS rut_pagos VARCHAR(20)`,
+    // Una transferencia hecha en varias partes: el resto de los comprobantes (el primero va en comprobante_url).
+    `ALTER TABLE pagos_mensualidades ADD COLUMN IF NOT EXISTS comprobantes_adicionales JSONB NOT NULL DEFAULT '[]'::jsonb`,
   ];
 
   for (const statement of ddl) {
@@ -2522,14 +2527,14 @@ const ensureTarjetasColeccionadasTable = async () => {
   console.log('🃏 Tabla tarjetas_coleccionadas verificada');
 };
 
-// Ausencia prolongada: la reporta el apoderado (o admin/staff) con un motivo
-// y un período obligatorio (fecha_inicio/fecha_fin). Mientras hoy caiga
-// dentro de ese rango, la jugadora queda bloqueada para ser citada y Pasar
-// Lista debe avisar que está de baja en vez de pedir marcar presente/ausente.
-// confirmada_vuelta es un paso aparte y OPCIONAL (staff/DT confirma que ya
-// está apta para jugar) — no condiciona el des-bloqueo automático, que
-// depende solo de la fecha: como pidió el usuario, "cuando haya pasado el
-// período se habilita" sin depender de una confirmación manual.
+// Ausencia de un deportista (vacaciones, lesión deportiva o licencia médica):
+// la informa la familia, el propio deportista adulto, el staff o admin, con un
+// período obligatorio. Vacaciones y licencia bloquean citaciones y Pasar Lista
+// solo dentro del período; la lesión sigue bloqueando hasta que el staff
+// confirma el alta (confirmada_vuelta), con el documento del alta ya subido.
+// Las ausencias antiguas (tipo NULL) siguen venciendo solas por fecha.
+// Los documentos (certificado, indicaciones, alta, licencia) van en
+// ausencias_documentos: son datos de salud y solo se sirven con sesión.
 const ensureAusenciasJugadorTable = async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ausencias_jugador (
@@ -2548,6 +2553,23 @@ const ensureAusenciasJugadorTable = async () => {
   `);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_ausencias_jugador_rut ON ausencias_jugador(rut_jugador)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_ausencias_jugador_vigencia ON ausencias_jugador(fecha_inicio, fecha_fin)`);
+  await pool.query('ALTER TABLE ausencias_jugador ADD COLUMN IF NOT EXISTS tipo VARCHAR(20)');
+  await pool.query('ALTER TABLE ausencias_jugador ADD COLUMN IF NOT EXISTS tipo_licencia VARCHAR(60)');
+  await pool.query('ALTER TABLE ausencias_jugador ADD COLUMN IF NOT EXISTS indicaciones TEXT');
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ausencias_documentos (
+      id SERIAL PRIMARY KEY,
+      ausencia_id INTEGER NOT NULL REFERENCES ausencias_jugador(id) ON DELETE CASCADE,
+      clase VARCHAR(20) NOT NULL,
+      nombre VARCHAR(160),
+      mime VARCHAR(60) NOT NULL,
+      archivo BYTEA NOT NULL,
+      subido_por_rut VARCHAR(20),
+      subido_por_nombre VARCHAR(255),
+      creado_en TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_ausencias_documentos_ausencia ON ausencias_documentos(ausencia_id)');
   console.log('🚑 Tabla ausencias_jugador verificada');
 };
 
@@ -8162,44 +8184,166 @@ app.get('/api/jugadores/:rut/coleccion', authenticate, requireApoderadoDeJugador
   }
 });
 
-// POST: reporta una ausencia prolongada (motivo + período obligatorio). Solo
-// el apoderado del jugador o admin/superadmin — igual que el resto de
-// /api/jugadores/:rut/*. Mientras la fecha de hoy caiga dentro del período,
-// GET /api/ausencias/activas la va a devolver, y de ahí Pasar Lista y
-// Citaciones la usan para bloquear/avisar.
-app.post('/api/jugadores/:rut/ausencias', authenticate, requireApoderadoDeJugadorOModule(pool, 'admin_dashboard', { permitirPropioJugador: true }), async (req, res) => {
+// ---- Ausencias por tipo (ver ensureAusenciasJugadorTable) ----
+const nombreDeActor = (actor) => `${actor?.nombres || ''} ${actor?.apellido_paterno || ''}`.trim() || actor?.correo || actor?.rut;
+// El token solo trae rut y rol: el nombre de quien informa o sube sale de su cuenta.
+const cargarNombreActor = async (req, _res, next) => {
   try {
-    const rutJugador = String(req.params.rut || '').trim();
-    const motivo = String(req.body?.motivo || '').trim();
-    const fechaInicio = String(req.body?.fecha_inicio || '').trim();
-    const fechaFin = String(req.body?.fecha_fin || '').trim();
-
-    if (!motivo) return res.status(400).json({ error: 'Falta el motivo de la ausencia.' });
-    if (!fechaInicio || !fechaFin) return res.status(400).json({ error: 'Falta el período (fecha de inicio y fin).' });
-    if (new Date(fechaFin) < new Date(fechaInicio)) {
-      return res.status(400).json({ error: 'La fecha de término no puede ser anterior a la de inicio.' });
-    }
-
-    const nombreReporta = `${req.actor.nombres || ''} ${req.actor.apellido_paterno || ''}`.trim() || req.actor.correo || req.actor.rut;
-
-    const result = await pool.query(
-      `INSERT INTO ausencias_jugador (rut_jugador, motivo, fecha_inicio, fecha_fin, reportado_por_rut, reportado_por_nombre)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING *`,
-      [rutJugador, motivo, fechaInicio, fechaFin, req.actor.rut || null, nombreReporta]
-    );
-    return res.status(201).json(result.rows[0]);
+    const r = await pool.query('SELECT nombres, apellido_paterno, correo FROM cuentas WHERE id = $1', [req.actor?.id ?? null]);
+    if (r.rows[0]) Object.assign(req.actor, r.rows[0]);
   } catch (error) {
-    console.error('[POST /api/jugadores/:rut/ausencias]', error);
-    return res.status(500).json({ error: error.message || 'No se pudo registrar la ausencia.' });
+    console.warn('[ausencias] sin nombre de quien informa:', error.message);
   }
+  next();
+};
+const fechaCortaCl = (iso) => String(iso || '').slice(0, 10).split('-').reverse().join('-');
+
+// Vigente hoy = bloquea citaciones y Pasar Lista. La lesión, hasta el alta confirmada.
+const AUSENCIA_VIGENTE_SQL = `a.fecha_inicio <= CURRENT_DATE
+  AND CASE WHEN a.tipo = 'lesion' THEN NOT a.confirmada_vuelta ELSE CURRENT_DATE <= a.fecha_fin END`;
+// Qué documentos tiene cada ausencia, sin el archivo.
+const DOCUMENTOS_AUSENCIA_SQL = `COALESCE((
+  SELECT json_agg(json_build_object('id', d.id, 'clase', d.clase, 'nombre', d.nombre, 'mime', d.mime,
+                                    'subido_por_nombre', d.subido_por_nombre, 'creado_en', d.creado_en) ORDER BY d.id)
+  FROM ausencias_documentos d WHERE d.ausencia_id = a.id), '[]'::json) AS documentos`;
+
+const uploadDocumentoAusencia = multer({
+  storage: multer.memoryStorage(),
+  fileFilter: (_req, file, cb) => (
+    [...MIMES_RASTER, 'application/pdf'].includes(file.mimetype)
+      ? cb(null, true)
+      : cb(new Error('Formato no permitido. Usa una foto (JPG, PNG o WEBP) o un PDF.'))
+  ),
+  limits: { fileSize: 5 * 1024 * 1024, files: 3 },
 });
+const recibirDocumentosAusencia = (campos) => (req, res, next) => uploadDocumentoAusencia.fields(campos)(req, res, (err) => (
+  err ? res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Cada archivo puede pesar hasta 5 MB.' : err.message }) : next()
+));
+const guardarDocumentoAusencia = async (db, ausenciaId, clase, archivo, actor) => (await db.query(
+  `INSERT INTO ausencias_documentos (ausencia_id, clase, nombre, mime, archivo, subido_por_rut, subido_por_nombre)
+   VALUES ($1, $2, $3, $4, $5, $6, $7)
+   RETURNING id, clase, nombre, mime, subido_por_nombre, creado_en`,
+  [ausenciaId, clase, String(archivo.originalname || '').slice(0, 160) || null, archivo.mimetype, archivo.buffer, actor?.rut || null, nombreDeActor(actor)]
+)).rows[0];
+
+// Relación con el deportista: 'gestion' (administración, o staff de su
+// categoría) o 'familia' (apoderado, familia vinculada o el propio
+// deportista). Los documentos son datos de salud: solo ellos los ven, no
+// cualquier cuenta con permiso de Pasar Lista.
+const relacionConDeportista = async (actor, rutJugador) => {
+  const permisos = await resolverPermisosDeActor(actor);
+  if (permisos.admin_dashboard) return 'gestion';
+  if (normalizarRol(actor?.rol) === 'staff' && !(await rutsFueraDeCategoriasStaff(actor, [rutJugador])).length) return 'gestion';
+  const yo = normalizarRutParaComparar(actor?.rut);
+  if (!yo) return null;
+  if (yo === normalizarRutParaComparar(rutJugador)) return 'familia';
+  const apoderado = normalizarRutParaComparar((await pool.query('SELECT rut_apoderado FROM jugadores WHERE rut_jugador = $1', [rutJugador])).rows[0]?.rut_apoderado || '');
+  return apoderado && (apoderado === yo || await sonMismaFamilia(pool, apoderado, yo)) ? 'familia' : null;
+};
+const requireRelacionDeportista = async (req, res, next) => {
+  try {
+    if (await relacionConDeportista(req.actor, String(req.params.rut || '').trim())) return next();
+    return res.status(403).json({ error: 'Solo la familia del deportista, su staff o la administración pueden ver o informar sus ausencias.' });
+  } catch (err) {
+    console.error('[requireRelacionDeportista]', err);
+    return res.status(500).json({ error: 'No se pudo verificar el acceso.' });
+  }
+};
+
+// Avisos: staff a cargo de la categoría y/o familia, nunca a quien hizo la acción.
+const staffACargoDe = async (jugador) => {
+  const { rows } = await pool.query(
+    `SELECT rut, categorias_asignadas, ramas_asignadas FROM cuentas
+     WHERE LOWER(TRIM(COALESCE(rol, ''))) IN ('staff', 'entrenador', 'profesor')
+       AND LOWER(TRIM(COALESCE(estado, ''))) <> ALL($1)`,
+    [[...ESTADOS_PERSONA_INACTIVOS]]
+  );
+  return rows.filter((c) => enAlcance(leerAlcance(c), jugador)).map((c) => normalizarRutParaComparar(c.rut));
+};
+const avisarAusencia = (ruts, actor, { titulo, cuerpo, ausenciaId }) => {
+  const yo = normalizarRutParaComparar(actor?.rut);
+  return Promise.all([...new Set(ruts)].filter((rut) => rut && rut !== yo).map((rut) => crearNotificacionApp({
+    rut, tipo: 'ausencia', titulo, cuerpo, referenciaTipo: 'ausencia', referenciaId: Number(ausenciaId) || null,
+  })));
+};
+const etiquetaAusencia = (a) => (a.tipo === 'licencia' ? `Licencia médica (${a.tipo_licencia})` : TIPOS_AUSENCIA[a.tipo] || 'Ausencia');
+const jugadorDeAusencia = async (rutJugador) => (await pool.query(
+  'SELECT rut_jugador, nombres, apellido_paterno, rama, categoria FROM jugadores WHERE rut_jugador = $1', [rutJugador]
+)).rows[0];
+const nombreDeJugador = (j) => `${j?.nombres || ''} ${j?.apellido_paterno || ''}`.trim();
+
+const avisarNuevaAusencia = async ({ ausencia, datos, jugador, documentos, actor }) => {
+  try {
+    const nombre = nombreDeJugador(jugador);
+    const etiqueta = etiquetaAusencia(datos);
+    const periodo = datos.tipo === 'lesion'
+      ? `Lesión del ${fechaCortaCl(datos.fecha_inicio)}, reposo hasta el ${fechaCortaCl(datos.fecha_fin)}.`
+      : `Del ${fechaCortaCl(datos.fecha_inicio)} al ${fechaCortaCl(datos.fecha_fin)}.`;
+    const faltaCertificado = datos.tipo === 'lesion' && !documentos.some((d) => d.clase === 'certificado');
+    await avisarAusencia(await staffACargoDe(jugador), actor, {
+      ausenciaId: ausencia.id,
+      titulo: `${etiqueta}: ${nombre}`,
+      cuerpo: `${jugador.categoria || 'Sin categoría'} · informó ${nombreDeActor(actor)}. ${periodo}${faltaCertificado ? ' Falta el certificado de reposo.' : ''}`,
+    });
+    // Si informó el staff o la administración, la familia se entera.
+    const familia = await resolverDestinatariosCitacion([{ rut_jugador: jugador.rut_jugador }]);
+    if (familia.has(normalizarRutParaComparar(actor?.rut))) return;
+    const pasosLesion = datos.tipo === 'lesion'
+      ? `${faltaCertificado ? ' Sube el certificado de reposo en su ficha.' : ''} Para que vuelva a jugar, sube el alta deportiva en su ficha.`
+      : '';
+    await avisarAusencia(familia, actor, {
+      ausenciaId: ausencia.id,
+      titulo: `Ausencia informada: ${nombre}`,
+      cuerpo: `${nombreDeActor(actor)} informó: ${etiqueta}. ${periodo}${pasosLesion}`,
+    });
+  } catch (err) {
+    console.error('[avisarNuevaAusencia]', err.message);
+  }
+};
+
+// POST: informa una ausencia (multipart: campos del formulario + certificado,
+// indicaciones o licencia opcionales). La informa la familia, el propio
+// deportista adulto, el staff de su categoría o la administración.
+app.post('/api/jugadores/:rut/ausencias', authenticate, requireRelacionDeportista, cargarNombreActor,
+  recibirDocumentosAusencia([{ name: 'certificado', maxCount: 1 }, { name: 'indicaciones', maxCount: 1 }, { name: 'licencia', maxCount: 1 }]),
+  async (req, res) => {
+    const rutJugador = String(req.params.rut || '').trim();
+    const { error, datos } = prepararAusencia(req.body);
+    if (error) return res.status(400).json({ error });
+    let client;
+    try {
+      const jugador = await jugadorDeAusencia(rutJugador);
+      if (!jugador) return res.status(404).json({ error: 'Deportista no encontrado.' });
+      client = await pool.connect();
+      await client.query('BEGIN');
+      const ausencia = (await client.query(
+        `INSERT INTO ausencias_jugador (rut_jugador, motivo, fecha_inicio, fecha_fin, reportado_por_rut, reportado_por_nombre, tipo, tipo_licencia, indicaciones)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING *`,
+        [rutJugador, datos.motivo, datos.fecha_inicio, datos.fecha_fin, req.actor.rut || null, nombreDeActor(req.actor), datos.tipo, datos.tipo_licencia, datos.indicaciones]
+      )).rows[0];
+      const documentos = [];
+      for (const clase of documentosPermitidos(datos.tipo)) {
+        const archivo = req.files?.[clase]?.[0];
+        if (archivo) documentos.push(await guardarDocumentoAusencia(client, ausencia.id, clase, archivo, req.actor));
+      }
+      await client.query('COMMIT');
+      void avisarNuevaAusencia({ ausencia, datos, jugador, documentos, actor: req.actor });
+      return res.status(201).json({ ...ausencia, documentos });
+    } catch (err) {
+      if (client) await client.query('ROLLBACK').catch(() => {});
+      console.error('[POST /api/jugadores/:rut/ausencias]', err);
+      return res.status(500).json({ error: 'No se pudo registrar la ausencia.' });
+    } finally {
+      client?.release();
+    }
+  });
 
 // GET: historial de ausencias de UN jugador (para mostrar en su ficha/tarjeta).
-app.get('/api/jugadores/:rut/ausencias', authenticate, requireApoderadoDeJugadorOModule(pool, ['admin_dashboard', 'asistencia_staff'], { permitirPropioJugador: true }), async (req, res) => {
+app.get('/api/jugadores/:rut/ausencias', authenticate, requireRelacionDeportista, async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT * FROM ausencias_jugador WHERE rut_jugador = $1 ORDER BY fecha_inicio DESC`,
+      `SELECT a.*, ${DOCUMENTOS_AUSENCIA_SQL} FROM ausencias_jugador a WHERE a.rut_jugador = $1 ORDER BY a.fecha_inicio DESC`,
       [String(req.params.rut || '').trim()]
     );
     return res.json(result.rows);
@@ -8209,39 +8353,108 @@ app.get('/api/jugadores/:rut/ausencias', authenticate, requireApoderadoDeJugador
   }
 });
 
-// GET: TODAS las ausencias vigentes hoy (fecha_inicio <= hoy <= fecha_fin),
-// con datos del jugador — lo consumen Pasar Lista y Citaciones para saber a
-// quién bloquear/avisar sin tener que consultar jugador por jugador.
+// POST: sube un documento a una ausencia ya informada (el certificado que
+// llegó después, las indicaciones o el alta deportiva) y avisa al staff.
+app.post('/api/jugadores/:rut/ausencias/:id/documentos', authenticate, requireRelacionDeportista, cargarNombreActor,
+  recibirDocumentosAusencia([{ name: 'archivo', maxCount: 1 }]),
+  async (req, res) => {
+    try {
+      const rutJugador = String(req.params.rut || '').trim();
+      const ausencia = (await pool.query('SELECT * FROM ausencias_jugador WHERE id = $1 AND rut_jugador = $2', [Number(req.params.id) || 0, rutJugador])).rows[0];
+      if (!ausencia) return res.status(404).json({ error: 'Ausencia no encontrada.' });
+      const clase = String(req.body?.clase || '').trim();
+      if (!documentosPermitidos(ausencia.tipo).includes(clase)) return res.status(400).json({ error: 'Ese documento no corresponde a esta ausencia.' });
+      const archivo = req.files?.archivo?.[0];
+      if (!archivo) return res.status(400).json({ error: 'Adjunta una foto o un PDF.' });
+      const documento = await guardarDocumentoAusencia(pool, ausencia.id, clase, archivo, req.actor);
+
+      const jugador = await jugadorDeAusencia(rutJugador);
+      const [titulo, cuerpo] = clase === 'alta'
+        ? [`Alta deportiva: ${nombreDeJugador(jugador)}`, `${nombreDeActor(req.actor)} subió el alta deportiva. Revísala y confirma el alta para que vuelva a citaciones y Pasar Lista.`]
+        : [`${DOCUMENTOS_AUSENCIA[clase]}: ${nombreDeJugador(jugador)}`, `${nombreDeActor(req.actor)} lo subió a su ausencia (${etiquetaAusencia(ausencia)}).`];
+      void staffACargoDe(jugador)
+        .then((ruts) => avisarAusencia(ruts, req.actor, { titulo, cuerpo, ausenciaId: ausencia.id }))
+        .catch((err) => console.error('[aviso documento ausencia]', err.message));
+      return res.status(201).json(documento);
+    } catch (err) {
+      console.error('[POST /api/jugadores/:rut/ausencias/:id/documentos]', err);
+      return res.status(500).json({ error: 'No se pudo subir el documento.' });
+    }
+  });
+
+// GET: abre un documento. Se baja con sesión (blob), nunca por URL pública.
+app.get('/api/jugadores/:rut/ausencias/:id/documentos/:docId', authenticate, requireRelacionDeportista, async (req, res) => {
+  try {
+    const documento = (await pool.query(
+      `SELECT d.archivo, d.mime FROM ausencias_documentos d
+       JOIN ausencias_jugador a ON a.id = d.ausencia_id
+       WHERE d.id = $1 AND a.id = $2 AND a.rut_jugador = $3`,
+      [Number(req.params.docId) || 0, Number(req.params.id) || 0, String(req.params.rut || '').trim()]
+    )).rows[0];
+    if (!documento) return res.status(404).json({ error: 'Documento no encontrado.' });
+    res.set({ 'Content-Type': documento.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.send(documento.archivo);
+  } catch (err) {
+    console.error('[GET documento ausencia]', err);
+    return res.status(500).json({ error: 'No se pudo abrir el documento.' });
+  }
+});
+
+// GET: las ausencias vigentes hoy (ver AUSENCIA_VIGENTE_SQL), con datos del
+// jugador — Pasar Lista y Citaciones las usan para bloquear/avisar sin
+// consultar jugador por jugador. El staff con categorías ve solo las suyas.
 app.get('/api/ausencias/activas', authenticate, requireAnyModule('admin_dashboard', 'asistencia_staff', 'citaciones'), async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT a.*, j.nombres, j.apellido_paterno, j.apellido_materno, j.rama, j.categoria
+      `SELECT a.*, j.nombres, j.apellido_paterno, j.apellido_materno, j.rama, j.categoria, ${DOCUMENTOS_AUSENCIA_SQL}
        FROM ausencias_jugador a
        JOIN jugadores j ON j.rut_jugador = a.rut_jugador
-       WHERE CURRENT_DATE BETWEEN a.fecha_inicio AND a.fecha_fin
+       WHERE ${AUSENCIA_VIGENTE_SQL}
        ORDER BY a.fecha_fin ASC`
     );
-    return res.json(result.rows);
+    const alcance = await alcanceDeStaff(req.actor);
+    return res.json(sinRestriccion(alcance) ? result.rows : result.rows.filter((a) => enAlcance(alcance, a)));
   } catch (error) {
     console.error('[GET /api/ausencias/activas]', error);
     return res.status(500).json({ error: error.message || 'No se pudo obtener las ausencias vigentes.' });
   }
 });
 
-// POST: confirma que la jugadora ya está apta para volver a jugar. Paso
-// OPCIONAL del staff/DT — no condiciona el des-bloqueo, que ya pasa solo con
-// que la fecha_fin haya quedado atrás; esto es solo para dejar constancia.
-app.post('/api/ausencias/:id/confirmar-regreso', authenticate, requireAnyModule('admin_dashboard', 'asistencia_staff'), async (req, res) => {
+// POST: el staff de la categoría (o la administración) confirma el regreso.
+// En una lesión es obligatorio y exige el alta deportiva ya subida: hasta
+// entonces sigue bloqueado aunque haya pasado la fecha del reposo. En los
+// demás tipos es solo una constancia (vuelven solos al terminar el período).
+app.post('/api/ausencias/:id/confirmar-regreso', authenticate, cargarNombreActor, async (req, res) => {
   try {
-    const nombreConfirma = `${req.actor.nombres || ''} ${req.actor.apellido_paterno || ''}`.trim() || req.actor.correo || req.actor.rut;
+    const ausencia = (await pool.query(
+      `SELECT a.*, EXISTS (SELECT 1 FROM ausencias_documentos d WHERE d.ausencia_id = a.id AND d.clase = 'alta') AS tiene_alta
+       FROM ausencias_jugador a WHERE a.id = $1`,
+      [Number(req.params.id) || 0]
+    )).rows[0];
+    if (!ausencia) return res.status(404).json({ error: 'Ausencia no encontrada.' });
+    if (await relacionConDeportista(req.actor, ausencia.rut_jugador) !== 'gestion') {
+      return res.status(403).json({ error: 'Solo el staff de su categoría o la administración confirman el alta.' });
+    }
+    if (ausencia.tipo === 'lesion' && !ausencia.tiene_alta) {
+      return res.status(409).json({ error: 'Primero hay que subir el alta deportiva.' });
+    }
     const result = await pool.query(
       `UPDATE ausencias_jugador
        SET confirmada_vuelta = true, fecha_confirmacion = NOW(), confirmada_por_nombre = $1
        WHERE id = $2
        RETURNING *`,
-      [nombreConfirma, req.params.id]
+      [nombreDeActor(req.actor), ausencia.id]
     );
-    if (result.rows.length === 0) return res.status(404).json({ error: 'Ausencia no encontrada.' });
+    if (ausencia.tipo === 'lesion' && !ausencia.confirmada_vuelta) {
+      const jugador = await jugadorDeAusencia(ausencia.rut_jugador);
+      void resolverDestinatariosCitacion([{ rut_jugador: ausencia.rut_jugador }])
+        .then((familia) => avisarAusencia(familia, req.actor, {
+          ausenciaId: ausencia.id,
+          titulo: `Alta confirmada: ${nombreDeJugador(jugador)}`,
+          cuerpo: 'El staff revisó el alta deportiva. Ya puede volver a citaciones y Pasar Lista.',
+        }))
+        .catch((err) => console.error('[aviso alta confirmada]', err.message));
+    }
     return res.json(result.rows[0]);
   } catch (error) {
     console.error('[POST /api/ausencias/:id/confirmar-regreso]', error);
@@ -9319,6 +9532,13 @@ app.post('/api/pagos-mensualidades', authenticate, requireAnyModule('perfil', 'v
       }
     }
 
+    const comprobantes = prepararComprobantes({
+      principal: String(comprobante_url || '').trim(),
+      adicionales: req.body.comprobantes_adicionales,
+      exigirPropio: !puedeRegistrarPagosAjenos,
+    });
+    if (comprobantes.error) return res.status(400).json({ error: comprobantes.error });
+
     const correccionesPago = [];
     if (!String(rut_jugador || '').trim() && !String(rutPagosFinal || '').trim()) {
       correccionesPago.push('rut_jugador/rut_pagos vacio');
@@ -9335,8 +9555,8 @@ app.post('/api/pagos-mensualidades', authenticate, requireAnyModule('perfil', 'v
 
     const result = await pool.query(
       `INSERT INTO pagos_mensualidades 
-       (rut_jugador, rut_pagos, correo_apoderado, concepto_pago, cantidad_meses_pagados, meses_correspondientes, monto_total_pagado, comprobante_url, estado_pago, notas_tesoreria)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9)
+       (rut_jugador, rut_pagos, correo_apoderado, concepto_pago, cantidad_meses_pagados, meses_correspondientes, monto_total_pagado, comprobante_url, estado_pago, notas_tesoreria, comprobantes_adicionales)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pendiente', $9, $10::jsonb)
        RETURNING *`,
       [
         // rut_jugador tiene FK a jugadores — un pago "solo cuota de socio"
@@ -9357,6 +9577,7 @@ app.post('/api/pagos-mensualidades', authenticate, requireAnyModule('perfil', 'v
           correccionesPago.length > 0 ? `Correccion requerida: ${correccionesPago.join(', ')}` : '',
           esStaffOAdminPago ? String(req.body?.notas_tesoreria || '').trim().slice(0, 1000) : '',
         ].filter(Boolean).join(' · ') || null,
+        JSON.stringify(comprobantes.adicionales),
       ]
     );
     // Una familia subió un comprobante: avisar a Tesorería (admins) para que
@@ -9405,6 +9626,47 @@ const resolverDestinatariosPago = async (pago) => {
 // PUT: Validar pago de mensualidad (admin) — también es el paso final del
 // pago manual (create + validar en el mismo flujo), así que notificar acá
 // cubre ambos casos con un solo cambio.
+// Valida de una vez todos los meses de un mismo comprobante (antes Tesorería
+// aprobaba mes por mes y la familia recibía un aviso por cada uno). Solo toca
+// pagos que siguen pendientes: si otro tesorero ya validó uno, no lo pisa.
+// Va antes de PUT /:id para que "validar-lote" no se lea como un id.
+const MAX_PAGOS_POR_LOTE = 200;
+app.put('/api/pagos-mensualidades/validar-lote', authenticate, requireModule('validacion_pagos'), async (req, res) => {
+  const estado = String(req.body?.estado_pago || '').toLowerCase();
+  const ids = [...new Set((Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number))];
+  if (!['aprobado', 'rechazado'].includes(estado) || !ids.length || ids.length > MAX_PAGOS_POR_LOTE || !ids.every((id) => Number.isInteger(id) && id > 0)) {
+    return res.status(400).json({ error: `Indica los pagos (hasta ${MAX_PAGOS_POR_LOTE}) y si se aprueban o se rechazan.` });
+  }
+  try {
+    const { rows } = await pool.query(
+      `UPDATE pagos_mensualidades
+       SET estado_pago = $1, fecha_aprobacion = NOW(), updated_at = NOW()
+       WHERE id = ANY($2::int[]) AND LOWER(TRIM(estado_pago)) = 'pendiente'
+       RETURNING *`,
+      [estado, ids]
+    );
+    res.json({ actualizados: rows.length, pagos: rows });
+
+    try {
+      const porDestinatario = new Map();
+      for (const pago of rows.filter((p) => !esPagoMigrado(p))) {
+        for (const rut of await resolverDestinatariosPago(pago)) {
+          if (!porDestinatario.has(rut)) porDestinatario.set(rut, []);
+          porDestinatario.get(rut).push(pago);
+        }
+      }
+      await Promise.all([...porDestinatario].map(([rut, pagos]) => crearNotificacionApp({
+        rut, tipo: 'pago', ...avisoValidacion(pagos, estado), referenciaTipo: 'pago', referenciaId: pagos[0].id,
+      })));
+    } catch (notifErr) {
+      console.error('[PUT /api/pagos-mensualidades/validar-lote] error notificando:', notifErr.message);
+    }
+  } catch (err) {
+    console.error('[PUT /api/pagos-mensualidades/validar-lote]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.put('/api/pagos-mensualidades/:id/validar', authenticate, requireModule('validacion_pagos'), async (req, res) => {
   const { estado_pago } = req.body;
   try {
@@ -9422,7 +9684,7 @@ app.put('/api/pagos-mensualidades/:id/validar', authenticate, requireModule('val
     // notificaciones de citaciones/asistencia.
     try {
       const estadoNormalizado = String(estado_pago || '').toLowerCase();
-      if (pagoActualizado && (estadoNormalizado === 'aprobado' || estadoNormalizado === 'rechazado')) {
+      if (pagoActualizado && !esPagoMigrado(pagoActualizado) && (estadoNormalizado === 'aprobado' || estadoNormalizado === 'rechazado')) {
         const destinatarios = await resolverDestinatariosPago(pagoActualizado);
         const monto = Number(pagoActualizado.monto_total_pagado || 0);
         const detalle = `${pagoActualizado.concepto_pago || 'Pago'} · ${pagoActualizado.meses_correspondientes || ''} · $${monto.toLocaleString('es-CL')}`.trim();
@@ -9674,8 +9936,9 @@ app.put('/api/pagos-mensualidades/:id', authenticate, requireAnyModule('validaci
     notas_tesoreria,
   } = req.body;
   try {
+    const anterior = await pool.query('SELECT notas_tesoreria FROM pagos_mensualidades WHERE id = $1', [req.params.id]);
     const result = await pool.query(
-      `UPDATE pagos_mensualidades 
+      `UPDATE pagos_mensualidades
        SET rut_jugador = $1, rut_pagos = $2, correo_apoderado = $3, concepto_pago = $4, cantidad_meses_pagados = $5,
            meses_correspondientes = $6, monto_total_pagado = $7, comprobante_url = $8, notas_tesoreria = $9, updated_at = NOW()
        WHERE id = $10
@@ -9691,7 +9954,7 @@ app.put('/api/pagos-mensualidades/:id', authenticate, requireAnyModule('validaci
         meses_correspondientes,
         monto_total_pagado,
         comprobante_url,
-        notas_tesoreria,
+        conservarMarcaMigrado(anterior.rows[0]?.notas_tesoreria, notas_tesoreria),
         req.params.id
       ]
     );
@@ -12635,7 +12898,8 @@ app.get('/api/asistencia/inactividad', authenticate, requireModule('admin_dashbo
          AND (j.fecha_ingreso IS NULL OR j.fecha_ingreso < (SELECT desde FROM corte))
          AND NOT EXISTS (
            SELECT 1 FROM ausencias_jugador au
-           WHERE au.rut_jugador = j.rut_jugador AND au.confirmada_vuelta = false AND au.fecha_fin >= CURRENT_DATE
+           WHERE au.rut_jugador = j.rut_jugador AND au.confirmada_vuelta = false
+             AND (au.fecha_fin >= CURRENT_DATE OR au.tipo = 'lesion')
          )
        ORDER BY j.categoria, j.rama, j.apellido_paterno, j.nombres`,
       [semanas, [...ESTADOS_PERSONA_INACTIVOS]]

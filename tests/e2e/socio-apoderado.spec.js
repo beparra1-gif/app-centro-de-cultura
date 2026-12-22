@@ -1,9 +1,9 @@
 // Socio + apoderado: la cuota de socio y la mensualidad del pupilo son
 // controles de meses INDEPENDIENTES. Se pueden pagar por separado o juntas
-// (un solo comprobante), pero pagar uno nunca marca el otro.
+// (un comprobante por cuenta bancaria), pero pagar uno nunca marca el otro.
 // También: un socio sin pupilos ve su propia grilla de cuota de socio.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, textoMesesAdeudados } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, textoMesesAdeudados, enviarComprobantes } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -28,8 +28,7 @@ const irAMiCuenta = async (page, rol) => {
 };
 
 const enviarComprobante = async (page) => {
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 };
 
 test('socio sin pupilos ve y paga su propia grilla de cuota de socio', async ({ page }) => {

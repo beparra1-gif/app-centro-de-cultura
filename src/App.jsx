@@ -167,7 +167,10 @@ function App() {
   const [animacionXP, setAnimacionXP] = useState(false); // Efecto Partículas
 
   // --- ESTADOS: MURO Y RRSS ---
-  const [vistaMuro, setVistaMuro] = useState('noticias'); 
+  const [vistaMuro, setVistaMuro] = useState('noticias');
+  // Pestaña inicial de Deportistas del staff al llegar desde un aviso; `n`
+  // cambia en cada aviso para que la pantalla se vuelva a montar en esa pestaña.
+  const [vistaDeportistas, setVistaDeportistas] = useState(null);
   const [vistaPublica, setVistaPublica] = useState('inicio');
   const [respuestaCitacion, setRespuestaCitacion] = useState(null); 
   const [alertasPublicadas, setAlertasPublicadas] = useState([]);
@@ -1615,6 +1618,11 @@ function App() {
         ? { pantalla: 'asistencia_staff' }
         : { pantalla: 'jugador' };
     }
+    if (tipo === 'ausencia') {
+      // Staff: Deportistas › Ausencias; familia: la ficha (documentos y alta).
+      if (!puedeVerPantalla('jugador')) return null;
+      return rolUsuario === 'staff' ? { pantalla: 'jugador', vistaDeportistas: 'ausencias' } : { pantalla: 'jugador' };
+    }
     if (tipo === 'datos') {
       return { pantalla: 'admin_dashboard', vistaAdmin: 'usuarios' };
     }
@@ -1664,6 +1672,7 @@ function App() {
     setMostrarNotificaciones(false);
     if (destino.vistaAdmin) setVistaAdmin(destino.vistaAdmin);
     if (destino.vistaMuro) setVistaMuro(destino.vistaMuro);
+    if (destino.vistaDeportistas) setVistaDeportistas((prev) => ({ vista: destino.vistaDeportistas, n: (prev?.n || 0) + 1 }));
     cambiarPantallaConLoader(destino.pantalla);
     borrarNotificacion(notif);
   };
@@ -3360,6 +3369,7 @@ function App() {
       comprobanteSubido={comprobanteSubido}
       setComprobanteSubido={setComprobanteSubido}
       setPagosPendientesAdmin={setPagosPendientesAdmin}
+      onPagosEnviados={recargarPagosMensualidades}
       pagoViewMode={pagoViewMode}
       setPageViewMode={setPageViewMode}
       onIrAPagoManual={irARegistrarPagoManual}
@@ -3801,6 +3811,8 @@ function App() {
             {puedeVerPantalla('jugador') && pantallaActiva === 'jugador' && !usuarioAutenticado?.id_torneo && (
               rolUsuario === 'staff' ? (
               <GestionDeportistasStaff
+                key={vistaDeportistas?.n || 0}
+                vistaInicial={vistaDeportistas?.vista}
                 usuarioAutenticado={usuarioAutenticado}
                 pupilos={pupilosDisponibles}
                 jugadoresActivos={jugadoresActivos}

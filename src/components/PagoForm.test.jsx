@@ -70,3 +70,54 @@ describe('PagoForm — monto pagado con saldo a los meses siguientes', () => {
   });
 });
 
+
+describe('PagoForm — editar un pago (Tesorería, pagos migrados)', () => {
+  const migrado = { id: 7, rut_jugador: '11111111-1', rut_pagos: '9999999-9', concepto_pago: 'Mensualidad', cantidad_meses_pagados: 1, meses_correspondientes: 'oct-2024', monto_total_pagado: '30000.00', notas_tesoreria: 'Migrado desde HOJA | Legacy ID: 1' };
+  const editar = (pago) => {
+    vi.restoreAllMocks();
+    const update = vi.spyOn(api.pagosMensualidadesAPI, 'update').mockResolvedValue({});
+    render(<PagoForm pago={pago} jugadores={jugadores} cuentas={cuentas} onClose={vi.fn()} onSave={vi.fn()} />);
+    return update;
+  };
+
+  it('guarda sin marcar un mes y no cambia el mes, el año ni el monto', async () => {
+    const update = editar(migrado);
+    expect(screen.getByText(/Este pago es de oct-2024/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('2024')).toBeInTheDocument();
+    expect(screen.getByText('Cuota de Octubre 2024')).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Notas adicionales...'), { target: { value: 'Revisado con la planilla' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Pago' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).toMatchObject({ rut_jugador: '11111111-1', meses_correspondientes: 'oct-2024', monto_total_pagado: '30000.00', notas_tesoreria: 'Revisado con la planilla' });
+  });
+
+  it('tocar meses lo deja en el último tocado (un solo mes) sin cambiar el monto', async () => {
+    const update = editar(migrado);
+    fireEvent.click(screen.getByRole('button', { name: 'Nov' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Pago' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).toMatchObject({ meses_correspondientes: 'Diciembre 2024', monto_total_pagado: '30000.00' });
+  });
+
+  it('si el deportista no tiene apoderado vinculado, no borra quién pagó', async () => {
+    vi.restoreAllMocks();
+    const update = vi.spyOn(api.pagosMensualidadesAPI, 'update').mockResolvedValue({});
+    const sinApoderado = { rut_jugador: '33333333-3', nombres: 'Diego', apellido_paterno: 'Soto' };
+    render(<PagoForm pago={{ ...migrado, rut_jugador: '33333333-3', rut_pagos: '8888888-8' }} jugadores={[...jugadores, sinApoderado]} cuentas={cuentas} onClose={vi.fn()} onSave={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Pago' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).toMatchObject({ rut_jugador: '33333333-3', rut_pagos: '8888888-8' });
+  });
+
+  it('una cuota de socio se abre con su socio y se guarda tal cual', async () => {
+    const update = editar({ id: 8, rut_jugador: null, rut_pagos: '9999999-9', concepto_pago: 'Mensualidad Socio', cantidad_meses_pagados: 1, meses_correspondientes: 'Marzo 2026', monto_total_pagado: '10000.00', notas_tesoreria: '' });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar Pago' }));
+
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(update.mock.calls[0][1]).toMatchObject({ rut_pagos: '9999999-9', concepto_pago: 'Mensualidad Socio', meses_correspondientes: 'Marzo 2026', monto_total_pagado: '10000.00' });
+  });
+});

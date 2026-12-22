@@ -3,7 +3,7 @@
 // Tesorería muestra UNA fila con las dos cuotas de socio, las hijas quedan
 // como hermanas y desvincular lo deshace.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, PASSWORD_PRUEBA, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, PASSWORD_PRUEBA, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, enviarComprobantes } from './fixtures/cuentasPrueba.js';
 
 const API = process.env.E2E_API_URL || 'http://localhost:3000/api';
 
@@ -93,7 +93,7 @@ test('la ficha de la cuenta muestra la cuota de socio de ambos padres', async ({
   await expect(ficha.getByText(/Mensualidad · E2E HijaPadre/i)).toBeVisible();
 });
 
-test('la madre paga en un solo comprobante su cuota, la del padre y la mensualidad de una hija', async ({ page }) => {
+test('la madre paga su cuota, la del padre y la mensualidad de una hija: un comprobante por cuenta', async ({ page }) => {
   await pool.query('DELETE FROM pagos_mensualidades WHERE rut_pagos = ANY($1)', [[MADRE.rut, PADRE.rut]]);
   await iniciarSesion(page, MADRE.rut);
   await abrirMiCuenta(page);
@@ -103,15 +103,67 @@ test('la madre paga en un solo comprobante su cuota, la del padre y la mensualid
   await grillaDe(/Mensualidad Deportista: E2E/).first().locator('button.mes-box', { hasText: 'Ene' }).click();
   const cuentaSocios = page.getByRole('region', { name: 'Cuenta para cuota de socio' });
   await expect(cuentaSocios).toContainText('Transfiere');
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
   const { rows } = await pool.query(
     `SELECT rut_pagos, concepto_pago, comprobante_url FROM pagos_mensualidades WHERE rut_pagos = ANY($1) AND meses_correspondientes = 'ene-2026' ORDER BY concepto_pago, rut_pagos`,
     [[MADRE.rut, PADRE.rut]]
   );
   expect(rows.filter((r) => r.concepto_pago === 'Mensualidad Socio').map((r) => r.rut_pagos).sort()).toEqual([MADRE.rut, PADRE.rut].sort());
   expect(rows.some((r) => r.concepto_pago === 'Mensualidad')).toBe(true);
-  expect(new Set(rows.map((r) => r.comprobante_url)).size).toBe(1);
+  // Las dos cuotas de socio comparten el comprobante de la cuenta de socios; la mensualidad, el de deportistas.
+  const urlsDe = (concepto) => [...new Set(rows.filter((r) => r.concepto_pago === concepto).map((r) => r.comprobante_url))];
+  expect(urlsDe('Mensualidad Socio')).toHaveLength(1);
+  expect(urlsDe('Mensualidad')).toHaveLength(1);
+  expect(urlsDe('Mensualidad Socio')[0]).not.toBe(urlsDe('Mensualidad')[0]);
+});
+
+test('la madre elige qué pagar en la revisión: primero solo las hijas, después solo las dos cuotas de socio', async ({ page }) => {
+  const ruts = [[MADRE.rut, PADRE.rut], [JUGADORES.hijoSocio.rut, HIJA2.rut]];
+  const pagosFamilia = async () => (await pool.query(
+    'SELECT concepto_pago, rut_pagos, rut_jugador, comprobante_url FROM pagos_mensualidades WHERE rut_pagos = ANY($1) OR rut_jugador = ANY($2)', ruts,
+  )).rows;
+  await pool.query('DELETE FROM pagos_mensualidades WHERE rut_pagos = ANY($1) OR rut_jugador = ANY($2)', ruts);
+  await iniciarSesion(page, MADRE.rut);
+  await abrirMiCuenta(page);
+  const subir = page.locator('.mcd-subir').getByRole('button', { name: 'Subir comprobante de pago' });
+  const hoja = page.getByRole('dialog', { name: 'Revisa y envía tu pago' });
+  const socios = hoja.getByRole('region', { name: 'Cuenta Socios' });
+  const deportistas = hoja.getByRole('region', { name: 'Cuenta Deportistas' });
+  const quitarSocio = socios.getByRole('button', { name: /^Quitar del pago: Cuota de socio/ });
+  const enviar = async (cuenta, nombre) => {
+    await cuenta.getByLabel('Adjuntar comprobante').setInputFiles({ name: nombre, mimeType: 'image/png', buffer: PNG });
+    await hoja.getByRole('button', { name: 'Enviar a Tesorería' }).click();
+    await expect(page.getByText(/ha recibido tus? comprobantes?/i)).toBeVisible({ timeout: 15000 });
+  };
+
+  // "Subir comprobante" marca todo lo adeudado: las dos cuotas de socio y las dos hijas.
+  await subir.click();
+  await expect(quitarSocio).toHaveCount(2);
+  await expect(deportistas.getByRole('button', { name: /^Quitar del pago: E2E HIJOSOCIO/i })).toBeVisible();
+  await expect(deportistas.getByRole('button', { name: /^Quitar del pago: E2E HIJAPADRE/i })).toBeVisible();
+  // Solo las hijas: se quita a los dos socios y la cuenta de socios ya no pide comprobante.
+  await quitarSocio.first().click();
+  await quitarSocio.first().click();
+  await expect(socios).toHaveCount(0);
+  await enviar(deportistas, 'hijas.png');
+  let pagos = await pagosFamilia();
+  expect(pagos.some((p) => p.concepto_pago === 'Mensualidad Socio')).toBe(false);
+  expect([...new Set(pagos.filter((p) => p.concepto_pago === 'Mensualidad').map((p) => p.rut_jugador))].sort()).toEqual([JUGADORES.hijoSocio.rut, HIJA2.rut].sort());
+  const comprobanteHijas = pagos[0].comprobante_url;
+  expect(new Set(pagos.map((p) => p.comprobante_url))).toEqual(new Set([comprobanteHijas]));
+
+  // Después, solo las cuotas de socio de ambos: los meses de las hijas ya están en revisión
+  // y "Subir comprobante" no los vuelve a marcar (antes se podían enviar dos veces).
+  await page.getByRole('button', { name: 'Entendido, volver' }).click();
+  await subir.click();
+  await expect(quitarSocio).toHaveCount(2);
+  await expect(deportistas).toHaveCount(0);
+  await enviar(socios, 'socios.png');
+  pagos = (await pagosFamilia()).filter((p) => p.concepto_pago === 'Mensualidad Socio');
+  expect([...new Set(pagos.map((p) => p.rut_pagos))].sort()).toEqual([MADRE.rut, PADRE.rut].sort());
+  const urlsSocios = [...new Set(pagos.map((p) => p.comprobante_url))];
+  expect(urlsSocios).toHaveLength(1);
+  expect(urlsSocios[0]).not.toBe(comprobanteHijas);
 });
 
 for (const [quien, cuenta] of [['el padre', PADRE], ['la madre', MADRE]]) {

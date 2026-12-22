@@ -10,6 +10,7 @@ import { confirmAction } from '../utils/confirmDialog';
 import * as api from '../api/client';
 import QrScanner from './QrScanner';
 import { hoyLocalISO } from '../utils/fechas';
+import { TIPOS_AUSENCIA, estadoAusencia } from '../utils/ausencias';
 import BarraFiltros from './BarraFiltros';
 import { useJugadoresDeCategoriasAsignadas } from '../utils/categoriasStaff';
 import { unicosSinMayusculas } from '../utils/texto';
@@ -29,19 +30,6 @@ const etiquetaEstado = (estado) => (estado === 'presente' ? 'Presente' : estado 
 
 const COLOR_AUSENCIA_PROLONGADA = '#8b5cf6';
 
-// Cuenta los días transcurridos/totales de una ausencia prolongada activa
-// (misma fórmula que usa TarjetaJugadorPanel para el jugador/apoderado).
-const diasAusencia = (ausencia) => {
-  if (!ausencia) return null;
-  const hoy = hoyLocalISO();
-  const inicio = String(ausencia.fecha_inicio || '').slice(0, 10);
-  const fin = String(ausencia.fecha_fin || '').slice(0, 10);
-  if (!inicio || !fin) return null;
-  const total = Math.round((new Date(fin) - new Date(inicio)) / 86400000) + 1;
-  const transcurridos = Math.min(total, Math.round((new Date(hoy) - new Date(inicio)) / 86400000) + 1);
-  return { total, transcurridos };
-};
-
 function FilaJugadorSwipe({ jugador, onPresente, onAusente }) {
   const [dragX, setDragX] = useState(0);
   const bloqueada = Boolean(jugador.ausenciaProlongada);
@@ -56,7 +44,7 @@ function FilaJugadorSwipe({ jugador, onPresente, onAusente }) {
 
   const estado = jugador.estadoAsistencia || 'pendiente';
   const colores = ESTADO_COLOR[estado] || ESTADO_COLOR.pendiente;
-  const dias = diasAusencia(jugador.ausenciaProlongada);
+  const estadoBloqueo = bloqueada ? estadoAusencia(jugador.ausenciaProlongada, hoyLocalISO()) : '';
 
   return (
     <div style={{ position: 'relative', borderRadius: 'var(--radius-md)', overflow: 'hidden', marginBottom: '10px' }}>
@@ -86,13 +74,13 @@ function FilaJugadorSwipe({ jugador, onPresente, onAusente }) {
             <div style={{ marginTop: '6px' }}><FichaMedicaRapida jugador={jugador.ficha} /></div>
           </div>
           <span style={{ fontSize: '10px', fontWeight: '900', padding: '4px 9px', borderRadius: 'var(--radius-pill)', background: bloqueada ? 'rgba(139,92,246,0.14)' : colores.bgSoft, color: bloqueada ? COLOR_AUSENCIA_PROLONGADA : colores.bg, textTransform: 'uppercase' }}>
-            {bloqueada ? 'Ausencia prolongada' : etiquetaEstado(estado)}
+            {bloqueada ? (TIPOS_AUSENCIA[jugador.ausenciaProlongada.tipo] || 'Ausencia prolongada') : etiquetaEstado(estado)}
           </span>
         </div>
         {bloqueada ? (
           <div style={{ fontSize: '11px', color: COLOR_AUSENCIA_PROLONGADA, fontWeight: '700', display: 'flex', alignItems: 'center', gap: '5px' }}>
             <CalendarOff size={13} />
-            <span>{jugador.ausenciaProlongada.motivo}{dias ? ` · Día ${dias.transcurridos} de ${dias.total}` : ''}</span>
+            <span>{jugador.ausenciaProlongada.motivo}{estadoBloqueo ? ` · ${estadoBloqueo}` : ''}</span>
           </div>
         ) : (
           <>

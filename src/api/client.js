@@ -792,14 +792,13 @@ export const jugadoresAPI = {
     return handleResponse(response);
   },
 
-  // Ausencias prolongadas: motivo + período obligatorio, bloquea citaciones
-  // y avisa en Pasar Lista mientras esté vigente.
-  reportarAusencia: async (rut, { motivo, fecha_inicio, fecha_fin }) => {
-    const response = await apiFetch(`${API_BASE_URL}/jugadores/${rut}/ausencias`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ motivo, fecha_inicio, fecha_fin }),
-    });
+  // Ausencia por tipo (vacaciones, lesion, licencia) con período obligatorio;
+  // archivos opcionales { certificado, indicaciones, licencia } (foto o PDF).
+  reportarAusencia: async (rut, datos, archivos = {}) => {
+    const formData = new FormData();
+    Object.entries(datos).forEach(([campo, valor]) => { if (valor) formData.append(campo, valor); });
+    Object.entries(archivos).forEach(([campo, archivo]) => { if (archivo) formData.append(campo, archivo); });
+    const response = await apiFetch(`${API_BASE_URL}/jugadores/${rut}/ausencias`, { method: 'POST', body: formData });
     return handleResponse(response);
   },
 
@@ -821,6 +820,20 @@ export const ausenciasAPI = {
   cancelar: async (id) => {
     const response = await apiFetch(`${API_BASE_URL}/ausencias/${id}`, { method: 'DELETE' });
     return handleResponse(response);
+  },
+  // clase: certificado | indicaciones | alta | licencia.
+  subirDocumento: async (rut, id, clase, archivo) => {
+    const formData = new FormData();
+    formData.append('clase', clase);
+    formData.append('archivo', archivo);
+    const response = await apiFetch(`${API_BASE_URL}/jugadores/${rut}/ausencias/${id}/documentos`, { method: 'POST', body: formData });
+    return handleResponse(response);
+  },
+  // Datos de salud: se bajan con sesión como blob, nunca por URL pública.
+  documento: async (rut, id, docId) => {
+    const r = await apiFetch(`${API_BASE_URL}/jugadores/${rut}/ausencias/${id}/documentos/${docId}`);
+    if (!r.ok) throw new Error('No se pudo abrir el documento.');
+    return r.blob();
   },
 };
 
@@ -1040,6 +1053,16 @@ export const pagosMensualidadesAPI = {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ estado_pago: estado })
+    });
+    return handleResponse(response);
+  },
+
+  // Todos los meses de un mismo comprobante de una vez (un solo aviso a la familia).
+  validarLote: async (ids, estado) => {
+    const response = await apiFetch(`${API_BASE_URL}/pagos-mensualidades/validar-lote`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, estado_pago: estado })
     });
     return handleResponse(response);
   }

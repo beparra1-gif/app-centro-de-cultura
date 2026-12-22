@@ -2,7 +2,7 @@
 // grilla muestra cuánto falta, un abono completa los meses en orden y la
 // deuda descuenta lo ya abonado.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, pesosCL, textoMesesAdeudados } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, pesosCL, textoMesesAdeudados, enviarComprobantes } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -46,8 +46,7 @@ test('un abono sin marcar meses completa lo adeudado en orden (primero el saldo 
   await expect(page.locator('.abono-reparto')).toContainText('Ene $20.000 (completo)');
   await expect(page.locator('.abono-reparto')).toContainText('Feb $20.000 (faltan $10.000)');
   await expect(page.locator('.barra-pago-fija')).toContainText('$40.000');
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 
   const filas = (await pool.query(
     "SELECT meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND estado_pago = 'pendiente' ORDER BY id",
@@ -75,8 +74,7 @@ test('mes completo + abono a los próximos meses, con un solo comprobante', asyn
   const mesActual = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][new Date().getMonth()];
   await expect(page.locator('.abono-reparto')).toContainText(`${mesActual} $10.000 (faltan $20.000)`);
   await expect(page.locator('.barra-pago-fija')).toContainText('$40.000');
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 
   const filas = (await pool.query(
     "SELECT meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND estado_pago = 'pendiente' ORDER BY id",
@@ -93,8 +91,7 @@ test('lo que sobra después de diciembre pasa como abono al año siguiente', asy
   await page.getByRole('radio', { name: 'Próximos meses' }).click();
   // Después de diciembre sigue en 2027, desde febrero (enero = matrícula).
   await expect(page.locator('.abono-reparto')).toContainText('Feb 2027 $');
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 
   const filas = (await pool.query(
     'SELECT meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND id > $2 ORDER BY id',

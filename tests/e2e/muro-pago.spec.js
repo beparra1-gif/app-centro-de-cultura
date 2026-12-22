@@ -37,6 +37,10 @@ test('socio y apoderado: Mi Cuenta detalla cuota de socio y deportista, y el bot
   const total = (await page.locator('.mcd-total strong').textContent()).trim();
   await page.locator('.mcd-subir').getByRole('button', { name: 'Subir comprobante de pago' }).click();
   await expect(page.locator('.barra-pago-fija')).toContainText(total, { timeout: 10000 });
+  // Abre directo la revisión: cuota de socio y mensualidad en cuentas separadas.
+  const hoja = page.getByRole('dialog', { name: 'Revisa y envía tu pago' });
+  await expect(hoja).toContainText(total);
+  await expect(hoja.getByRole('region', { name: 'Cuenta Socios' })).toBeVisible();
 });
 
 test('al volver a abrir la app se entra al Muro, no a Mi Cuenta', async ({ page }) => {
@@ -59,6 +63,10 @@ test('Modo Fácil: cumpleaños y aviso arriba; "Pagar" usa el mismo detalle y co
   const total = (await page.locator('.mcd-total strong').textContent()).trim();
   await page.locator('.mcd-subir').getByRole('button', { name: 'Subir comprobante de pago' }).click();
   await expect(page.locator('.barra-pago-fija')).toContainText(total, { timeout: 10000 });
+  const hoja = page.getByRole('dialog', { name: 'Revisa y envía tu pago' });
+  await expect(hoja).toContainText(total);
+  await hoja.getByRole('button', { name: 'Corregir meses' }).click();
+  await expect(hoja).toHaveCount(0);
   await page.getByRole('button', { name: 'Volver' }).click();
   await page.getByRole('button', { name: /Ver ficha/ }).click();
   await expect(page.getByRole('heading', { name: /E2E HijoSocio/i })).toBeVisible();

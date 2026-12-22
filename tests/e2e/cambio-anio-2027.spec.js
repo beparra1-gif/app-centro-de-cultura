@@ -2,7 +2,7 @@
 // día aparecen la matrícula 2027 (enero) y la mensualidad desde febrero.
 // El navegador simula estar en marzo de 2027 (el servidor usa la fecha real).
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, enviarComprobantes } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -68,8 +68,7 @@ test('al pagar 2026 completo aparecen la matrícula 2027 y febrero; enero no se 
   await page.getByRole('button', { name: /Pagar todo lo adeudado/ }).click();
   await expect(page.locator('.matricula-bloque input[type="checkbox"]')).toBeChecked();
   await expect(page.locator('.barra-pago-fija')).toContainText('$70.000');
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 
   const { rows } = await pool.query(
     "SELECT concepto_pago, meses_correspondientes, monto_total_pagado FROM pagos_mensualidades WHERE rut_jugador = $1 AND estado_pago = 'pendiente' ORDER BY id",

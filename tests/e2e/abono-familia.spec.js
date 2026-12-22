@@ -3,7 +3,7 @@
 // reparte el monto entre los tres (mes más antiguo primero), sin marcar meses.
 // Antes el monto solo abonaba al deportista elegido.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, enviarComprobantes } from './fixtures/cuentasPrueba.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -79,8 +79,7 @@ test('Mi Cuenta: la familia reparte un abono entre las cuotas que marque', async
   await destinos.getByRole('checkbox', { name: 'Cuota de socio' }).uncheck();
   await expect(page.locator('.abono-reparto')).not.toContainText('Cuota de socio');
   await expect(page.locator('.barra-pago-fija')).toContainText('$20.000');
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 
   const { rows } = await pool.query(
     "SELECT rut_jugador, concepto_pago, monto_total_pagado::int AS monto FROM pagos_mensualidades WHERE rut_pagos = $1 AND estado_pago = 'pendiente'",

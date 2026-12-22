@@ -354,7 +354,7 @@ test('staff: Deportistas agrupa fichas/altas/bajas/ausencias/pagos y Asistencia 
   const pestanas = page.getByRole('tablist', { name: 'Gestión de deportistas' }).getByRole('tab');
   await expect(pestanas).toHaveText(['Fichas', 'Nuevo deportista', 'Solicitar baja', 'Ausencias', 'Pagos']);
   await page.getByRole('tab', { name: 'Ausencias' }).click();
-  await expect(page.getByLabel('Avisar ausencia de')).toBeVisible();
+  await expect(page.getByLabel('Informar ausencia de')).toBeVisible();
   await page.getByRole('tab', { name: 'Fichas' }).click();
   await expect(page.getByRole('button', { name: /Descargar nómina/ })).toBeVisible();
   await page.getByRole('tab', { name: 'Pagos' }).click();

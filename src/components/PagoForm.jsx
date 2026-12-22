@@ -73,7 +73,8 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   const [success, setSuccess] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [showSearchResults, setShowSearchResults] = useState(false);
-  const [anioSeleccionado, setAnioSeleccionado] = useState(objetivoInicial?.anio || new Date().getFullYear());
+  // Al editar, el año del propio pago (antes el actual: tocar un mes lo movía de año).
+  const [anioSeleccionado, setAnioSeleccionado] = useState(objetivoInicial?.anio || Number(String(pago?.meses_correspondientes || '').match(/20\d{2}/)?.[0]) || new Date().getFullYear());
   const [mesesSeleccionados, setMesesSeleccionados] = useState([]);
   // Monto propio por cada mes seleccionado (rut_mes -> monto). Antes un pago de
   // varios meses guardaba UN solo registro con meses_correspondientes como
@@ -102,8 +103,10 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
   // Modo "socio": permite registrar la cuota de un socio que no tiene ningún
   // deportista asociado — hoy ese socio es invisible para el sistema de
   // pagos porque todo el flujo exige elegir un deportista primero.
-  const [modoPago, setModoPago] = useState(objetivoInicial?.modoPago || 'deportista'); // 'deportista' | 'socio'
-  const [rutCuentaSocio, setRutCuentaSocio] = useState(objetivoInicial?.modoPago === 'socio' ? objetivoInicial.rut : '');
+  // Una cuota de socio se edita con su socio ya elegido (antes pedía un deportista y no guardaba).
+  const editaCuotaSocio = Boolean(pago?.id) && esPagoCuotaSocio(pago);
+  const [modoPago, setModoPago] = useState(objetivoInicial?.modoPago || (editaCuotaSocio ? 'socio' : 'deportista')); // 'deportista' | 'socio'
+  const [rutCuentaSocio, setRutCuentaSocio] = useState(objetivoInicial?.modoPago === 'socio' ? objetivoInicial.rut : (editaCuotaSocio ? pago.rut_pagos || '' : ''));
   const [searchTermSocio, setSearchTermSocio] = useState('');
   const [showSocioResults, setShowSocioResults] = useState(false);
   
@@ -477,7 +480,8 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
       // Validar campos requeridos
       if (modoPago === 'deportista' && !formData.rut_jugador) throw new Error('Selecciona un deportista');
       if (modoPago === 'socio' && !rutCuentaSocio) throw new Error('Selecciona un socio');
-      if (mesesSeleccionados.length === 0 && !(usaModosRegistro && (modoRegistro === 'monto' || abonoExtraNum > 0))) throw new Error('Selecciona al menos un mes para pagar');
+      // Al editar no hace falta: el pago ya tiene su mes.
+      if (!pago?.id && mesesSeleccionados.length === 0 && !(usaModosRegistro && (modoRegistro === 'monto' || abonoExtraNum > 0))) throw new Error('Selecciona al menos un mes para pagar');
       if (usaModosRegistro && modoRegistro === 'monto' && Number(montoPagadoTotal) > 0 && repartoMonto.size === 0) throw new Error('No hay meses pendientes para abonar en este año.');
       if (abonoExtraNum > 0 && repartoAbonoExtra.length === 0) throw new Error('No hay meses disponibles para el abono: prueba con "Próximos meses".');
 
@@ -523,7 +527,8 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
         // Actualizar (siempre un único registro existente)
         await api.pagosMensualidadesAPI.update(pago.id, {
           ...formData,
-          rut_pagos: rutPagosResuelto,
+          // Sin apoderado vinculado no se borra quién pagó (la familia dejaría de ver el pago).
+          rut_pagos: rutPagosResuelto || (formData.rut_jugador === pago.rut_jugador ? pago.rut_pagos : ''),
           comprobante_url: comprobanteUrlFinal,
         });
         mensajeFinal = 'Pago actualizado exitosamente';
@@ -967,8 +972,11 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
           {/* Año y Meses */}
           {puedeContinuar && (
             <div className="form-group">
-              <label style={{ fontWeight: '600', fontSize: '13px' }}>Período a pagar *</label>
-              
+              <label style={{ fontWeight: '600', fontSize: '13px' }}>Período a pagar{pago?.id ? '' : ' *'}</label>
+              {pago?.id && (
+                <small className="pf-ayuda">Este pago es de {formData.meses_correspondientes || 'un mes sin indicar'}. Toca otro mes solo si quieres cambiarlo.</small>
+              )}
+
               {/* Selector de año */}
               <div style={{ marginBottom: '10px' }}>
                 <label style={{ fontSize: '12px', color: 'var(--gris-secundario)' }}>Año:</label>
@@ -987,7 +995,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
                     marginTop: '4px'
                   }}
                 >
-                  {[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map(año => (
+                  {[...new Set([new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1, anioSeleccionado])].sort((a, b) => a - b).map(año => (
                     <option key={año} value={año}>{año}</option>
                   ))}
                 </select>
@@ -1017,11 +1025,15 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
                       onClick={() => {
                         if (pagado) return;
                         const yaSeleccionado = mesesSeleccionados.includes(idx);
-                        const nuevosMeses = yaSeleccionado
-                          ? mesesSeleccionados.filter(m => m !== idx)
-                          : [...mesesSeleccionados, idx].sort((a, b) => a - b);
+                        // Al editar es un solo registro: tocar un mes lo cambia a ese mes, sin tocar el monto.
+                        const nuevosMeses = pago?.id
+                          ? [idx]
+                          : yaSeleccionado
+                            ? mesesSeleccionados.filter(m => m !== idx)
+                            : [...mesesSeleccionados, idx].sort((a, b) => a - b);
 
                         setMesesSeleccionados(nuevosMeses);
+                        if (pago?.id) return;
 
                         setMontosPorMes(prev => {
                           const siguiente = { ...prev };
@@ -1144,7 +1156,7 @@ export default function PagoForm({ pago = null, jugadores = [], cuentas = [], pa
               {mesesSeleccionados.length <= 1 ? (() => {
                 // Cuota vigente del mes elegido (o del mes actual), no la
                 // valor_mensualidad antigua de la ficha: así cuadra con el resumen.
-                const mesNum = mesesSeleccionados.length === 1 ? mesesSeleccionados[0] + 1 : new Date().getMonth() + 1;
+                const mesNum = mesesSeleccionados.length === 1 ? mesesSeleccionados[0] + 1 : (pago?.id && getMesNumeroDesdeTexto(formData.meses_correspondientes)) || new Date().getMonth() + 1;
                 const resumenMes = estadoMeses.get(mesNum);
                 const cuotaMes = resumenMes?.cuota ?? cuotaSugeridaDelMes(mesNum);
                 return (

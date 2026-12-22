@@ -10,6 +10,8 @@ import { alertasDeportista } from '../utils/alertasStaff';
 import { telefonoParaWhatsApp } from '../utils/codigoActivacion';
 import { descargarExcel } from '../utils/exportarDeportistas';
 import { nombreCorto } from '../utils/texto';
+import { estadoAusencia, fechaCorta, tieneDocumento } from '../utils/ausencias';
+import { hoyLocalISO } from '../utils/fechas';
 
 const fechaCl = (f) => (f ? String(f).slice(0, 10).split('-').reverse().join('-') : '');
 const linkWhatsapp = (tel, deportista, entrenador) => {
@@ -108,7 +110,8 @@ function InformePagosStaff() {
   return <InformeDeudaPanel filasPrecalculadas={datos.filas} sinMontos actualizado={datos.actualizado} />;
 }
 
-// Ausencias vigentes de las categorías del staff; para avisar una nueva se abre la ficha.
+// Ausencias vigentes de las categorías del staff; para informar una nueva, o
+// revisar los documentos y confirmar el alta de una lesión, se abre la ficha.
 function AusenciasStaff({ jugadores, onAbrirFicha }) {
   const [ausencias, setAusencias] = useState(null);
   const [rutElegido, setRutElegido] = useState('');
@@ -116,38 +119,48 @@ function AusenciasStaff({ jugadores, onAbrirFicha }) {
     api.ausenciasAPI.getActivas().then((d) => setAusencias(Array.isArray(d) ? d : [])).catch(() => setAusencias([]));
   }, []);
   const rutsPropios = useMemo(() => new Set(jugadores.map((j) => normalizarRutParaComparar(j.rut))), [jugadores]);
-  const propias = (ausencias || []).filter((a) => rutsPropios.has(normalizarRutParaComparar(a.rut_jugador)));
+  const hoy = hoyLocalISO();
+  // Primero lo que espera una acción del staff: el alta subida por confirmar.
+  const urgencia = (a) => (a.tipo === 'lesion' && tieneDocumento(a, 'alta') ? 0 : a.tipo === 'lesion' ? 1 : 2);
+  const propias = (ausencias || [])
+    .filter((a) => rutsPropios.has(normalizarRutParaComparar(a.rut_jugador)))
+    .sort((a, b) => urgencia(a) - urgencia(b));
 
   return (
     <div className="card" style={{ borderRadius: 'var(--radius-lg)' }}>
-      <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><CalendarOff size={18} /> Ausencias prolongadas</h3>
+      <h3 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: '8px' }}><CalendarOff size={18} /> Ausencias</h3>
       <p style={{ fontSize: '14px', color: 'var(--texto-secundario)' }}>
-        Mientras dure la ausencia el deportista no se puede citar y aparece marcado en Pasar Lista.
+        Mientras dure la ausencia el deportista no se puede citar y aparece marcado en Pasar Lista. Una lesión sigue así hasta que revises y confirmes el alta deportiva.
       </p>
       <div className="form-group">
-        <label htmlFor="ausencia-deportista">Avisar ausencia de</label>
+        <label htmlFor="ausencia-deportista">Informar ausencia de</label>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <select id="ausencia-deportista" className="form-input" style={{ flex: '1 1 220px' }} value={rutElegido} onChange={(e) => setRutElegido(e.target.value)}>
             <option value="">Elige deportista…</option>
             {jugadores.map((j) => <option key={j.rut} value={j.rut}>{j.nombre} · {j.categoria || 'Sin categoría'}</option>)}
           </select>
-          <button type="button" className="btn-primary" disabled={!rutElegido} onClick={() => onAbrirFicha(rutElegido)}>Abrir ficha para avisar</button>
+          <button type="button" className="btn-electric" disabled={!rutElegido} onClick={() => onAbrirFicha(rutElegido)}>Abrir ficha para informar</button>
         </div>
       </div>
       <h4 style={{ marginBottom: '8px' }}>Vigentes ({propias.length})</h4>
       {ausencias === null && <p className="tc-vacio">Cargando…</p>}
       {ausencias !== null && !propias.length && <p className="tc-vacio">No hay ausencias vigentes en tus categorías.</p>}
-      {propias.map((a) => (
-        <div key={a.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '10px 0', borderTop: '1px solid var(--borde-suave)', flexWrap: 'wrap' }}>
-          <div>
-            <strong style={{ display: 'block', fontSize: '14px' }}>{[a.nombres, a.apellido_paterno].filter(Boolean).join(' ')}</strong>
-            <span style={{ fontSize: '13px', color: 'var(--texto-secundario)' }}>
-              {a.categoria} · {a.motivo} · hasta {String(a.fecha_fin).slice(0, 10).split('-').reverse().join('-')}
-            </span>
+      {propias.map((a) => {
+        const altaPorRevisar = a.tipo === 'lesion' && tieneDocumento(a, 'alta');
+        const estado = estadoAusencia(a, hoy);
+        return (
+          <div key={a.id} data-testid="ausencia-staff" className="aus-fila-staff">
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ display: 'block', fontSize: '14px' }}>{[a.nombres, a.apellido_paterno].filter(Boolean).join(' ')}</strong>
+              <span style={{ fontSize: '13px', color: 'var(--texto-secundario)' }}>{a.categoria} · {a.motivo}</span>
+              {estado && <span className={`aus-estado-staff ${a.tipo === 'lesion' ? 'lesion' : ''}`}>{a.tipo === 'lesion' ? estado : `${estado} · hasta ${fechaCorta(a.fecha_fin)}`}</span>}
+            </div>
+            <button type="button" className={altaPorRevisar ? 'btn-electric' : 'btn-secondary'} onClick={() => onAbrirFicha(a.rut_jugador)}>
+              {altaPorRevisar ? 'Revisar alta' : 'Ver ficha'}
+            </button>
           </div>
-          <button type="button" className="btn-secondary" onClick={() => onAbrirFicha(a.rut_jugador)}>Ver ficha</button>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -162,8 +175,8 @@ const PESTANAS = [
 
 // Menú "Deportistas" del staff: listado/fichas con filtros, altas, bajas,
 // ausencias e informe de pagos sin montos, todo en un solo lugar.
-export default function GestionDeportistasStaff({ usuarioAutenticado, pupilos, jugadoresActivos, pupiloActivo, onSeleccionarPupilo, fichas }) {
-  const [vista, setVista] = useState('fichas');
+export default function GestionDeportistasStaff({ usuarioAutenticado, pupilos, jugadoresActivos, pupiloActivo, onSeleccionarPupilo, fichas, vistaInicial }) {
+  const [vista, setVista] = useState(vistaInicial || 'fichas');
   const jugadores = useJugadoresDeCategoriasAsignadas(usuarioAutenticado, pupilos);
   const filasJugadores = useJugadoresDeCategoriasAsignadas(usuarioAutenticado, jugadoresActivos);
   const abrirFicha = (rut) => {

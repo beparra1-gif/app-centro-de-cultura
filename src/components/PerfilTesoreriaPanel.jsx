@@ -7,6 +7,7 @@ import { showToast } from '../utils/toast';
 import * as api from '../api/client';
 import LogoAvatar from './LogoAvatar';
 import CuentaTransferencia from './CuentaTransferencia';
+import RevisionPago from './RevisionPago';
 import { CUENTA_DEPORTISTAS, CUENTA_SOCIOS } from '../legal/cuentasBancarias';
 import { CertificadosFamilia } from './Certificados';
 import { normalizarRol } from '../security/accessControl';
@@ -112,6 +113,8 @@ function PerfilTesoreriaPanel({
   comprobanteSubido,
   setComprobanteSubido,
   setPagosPendientesAdmin,
+  // Recarga los pagos del servidor tras enviar (la grilla y "Pagar todo" se calculan con ellos).
+  onPagosEnviados,
   pagoViewMode,
   setPageViewMode,
   onIrAPagoManual,
@@ -128,11 +131,16 @@ function PerfilTesoreriaPanel({
   matriculasIniciales = [],
 }) {
   const [mostrarDetalleCuotaSocio, setMostrarDetalleCuotaSocio] = useState(false);
-  const [archivoComprobante, setArchivoComprobante] = useState(null);
-  const inputComprobanteRef = useRef(null);
   const checkoutRef = useRef(null);
   const [subiendoComprobante, setSubiendoComprobante] = useState(false);
   const [errorComprobante, setErrorComprobante] = useState('');
+  // Revisión antes de enviar: comprobantes elegidos por cuenta bancaria
+  // ({ deportistas: File[], socios: File[] }), que se suben recién al enviar.
+  const [revisionAbierta, setRevisionAbierta] = useState(false);
+  const [comprobantesPorCuenta, setComprobantesPorCuenta] = useState({});
+  const [cuentasSinComprobante, setCuentasSinComprobante] = useState([]);
+  // Lo que se informó en el último envío, para "Pago en revisión".
+  const [resumenEnvio, setResumenEnvio] = useState(null);
   // Abono extra (opcional): a qué cuotas va (todas salvo las desmarcadas) y si completa lo adeudado o adelanta meses.
   const [abonoExcluidos, setAbonoExcluidos] = useState([]);
   const [sentidoAbono, setSentidoAbono] = useState('adeudado');
@@ -251,7 +259,7 @@ function PerfilTesoreriaPanel({
     }) || null
     : null);
   // Familia vinculada (cuentas.grupo_familiar, ej. ambos padres socios): sus
-  // pupilos y su cuota de socio se ven y pagan aquí mismo, con un solo comprobante.
+  // pupilos y su cuota de socio se ven y pagan aquí mismo, en un solo envío.
   const grupoFamiliar = String(cuentaActual?.grupo_familiar || '').trim();
   const familiaVinculada = esVistaAdmin
     ? (grupoFamiliar ? (cuentasAdmin || []).filter((c) => String(c.grupo_familiar || '').trim() === grupoFamiliar
@@ -685,7 +693,7 @@ function PerfilTesoreriaPanel({
   };
 
   // Un toque marca todos los meses adeudados de cada deportista y de la(s)
-  // cuota(s) de socio: un solo total y un solo comprobante.
+  // cuota(s) de socio: un solo envío, con un comprobante por cada cuenta del club.
   const adeudados = (resumenDe) => mesesBase.map((_, i) => i + 1).filter((m) => ['pendiente', 'parcial'].includes(resumenDe(m).estado));
   const marcarTodoAdeudado = () => {
     setMesesSocioSeleccionados(esSocio ? adeudados(resumenMesSocio) : []);
@@ -697,7 +705,7 @@ function PerfilTesoreriaPanel({
     const hayAlgo = matriculasPorPagar.length > 0 || (esSocio && adeudados(resumenMesSocio).length > 0) || pupilosActivos.some((p) => adeudados((m) => resumenMesPupilo(p, m)).length > 0)
       || otrosSocios.some((c) => adeudados((m) => resumenMesOtroSocio(c, m)).length > 0);
     showToast(hayAlgo
-      ? { message: 'Listo: marcamos todo lo adeudado. Revisa el total y adjunta un solo comprobante.', type: 'success' }
+      ? { message: 'Listo: marcamos todo lo adeudado. Revisa los meses y adjunta tus comprobantes.', type: 'success' }
       : { message: 'No tienes meses adeudados. Puedes adelantar meses tocándolos.', type: 'info' });
   };
 
@@ -745,24 +753,89 @@ function PerfilTesoreriaPanel({
     );
   };
 
-  const enviarComprobantePago = async (archivoDirecto) => {
-    // archivoDirecto: el <input type="file"> llama esto en su propio onChange
-    // pasando el File recién elegido, para que se envíe de inmediato en un
-    // solo paso (elegir archivo = enviar) sin esperar a que el state
-    // archivoComprobante termine de propagarse (evita leer un valor viejo).
-    const archivo = archivoDirecto || archivoComprobante;
-    if (!hayAlgoQuePagar) {
+  // Bloques de la revisión: uno por cuenta bancaria, con lo que paga cada uno.
+  const etiquetaMes = (m, anio = anioObjetivo) => `${mesesBase[m - 1]} ${anio}`;
+  const lineaDeMeses = (clave, titulo, detalle, meses, resumenDe, quitar, quitarTodos) => ({
+    clave, titulo, detalle,
+    monto: meses.reduce((suma, m) => suma + resumenDe(m).faltante, 0),
+    meses: [...meses].sort((a, b) => a - b).map((m) => ({ clave: `${clave}-${m}`, etiqueta: etiquetaMes(m), onQuitar: quitarDeRevision(1, () => quitar(m)) })),
+    onQuitar: quitarDeRevision(meses.length, quitarTodos),
+  });
+  const lineaAbono = (deSocio) => {
+    const partes = repartoAbono
+      .map((a) => ({ monto: a.monto, item: itemsAbono.find((i) => i.clave === a.clave) }))
+      .filter(({ item }) => item && (item.concepto === 'Mensualidad Socio') === deSocio);
+    return partes.length ? [{
+      clave: deSocio ? 'abono-socio' : 'abono-deportistas', titulo: 'Abono',
+      detalle: partes.map(({ item }) => etiquetaMes(item.mesNumero, item.anio || anioObjetivo)).join(', '),
+      monto: partes.reduce((suma, p) => suma + p.monto, 0),
+    }] : [];
+  };
+  // Al quitar lo último que quedaba (sin abono), la revisión se cierra.
+  const quitarDeRevision = (cantidad, accion) => () => {
+    accion();
+    if (totalMesesSeleccionados + matriculasAPagar.length <= cantidad && repartoAbono.length === 0) setRevisionAbierta(false);
+  };
+  const quitarMes = (setLista, m) => setLista((prev) => prev.filter((x) => x !== m));
+  const quitarMesDeMapa = (setMapa, rut, m) => setMapa((prev) => ({ ...prev, [rut]: (prev[rut] || []).filter((x) => x !== m) }));
+  const bloquesPago = [
+    {
+      id: 'deportistas', nombre: 'Deportistas', cuenta: CUENTA_DEPORTISTAS,
+      monto: totalJugadorSeleccionado + totalMatriculasSeleccionadas + abonoDeportistas,
+      lineas: [
+        ...pupilosActivos.filter((p) => (mesesSeleccionados[p.rut] || []).length > 0).map((p) => lineaDeMeses(
+          `p-${p.rut}`, construirNombrePupilo(p), 'Mensualidad', mesesSeleccionados[p.rut], (m) => resumenMesPupilo(p, m),
+          (m) => quitarMesDeMapa(setMesesSeleccionados, p.rut, m), () => setMesesSeleccionados((prev) => ({ ...prev, [p.rut]: [] })),
+        )),
+        ...matriculasAPagar.map((m) => ({
+          clave: `mat-${m.rut}`, titulo: m.nombre, detalle: `Matrícula ${anioObjetivo}`, monto: m.faltante,
+          onQuitar: quitarDeRevision(1, () => setMatriculasSeleccionadas((prev) => prev.filter((r) => r !== m.rut))),
+        })),
+        ...lineaAbono(false),
+      ],
+    },
+    {
+      id: 'socios', nombre: 'Socios', cuenta: CUENTA_SOCIOS,
+      monto: totalSocioSeleccionado + abonoSocio,
+      lineas: [
+        ...(esSocio && mesesSocioSeleccionados.length > 0 ? [lineaDeMeses(
+          'socio', 'Cuota de socio', titular, mesesSocioSeleccionados, resumenMesSocio,
+          (m) => quitarMes(setMesesSocioSeleccionados, m), () => setMesesSocioSeleccionados([]),
+        )] : []),
+        ...otrosSocios.filter((c) => (mesesOtrosSocios[c.rut] || []).length > 0).map((c) => lineaDeMeses(
+          `socio-${c.rut}`, 'Cuota de socio', `${c.nombres || ''} ${c.apellido_paterno || ''}`.trim(), mesesOtrosSocios[c.rut],
+          (m) => resumenMesOtroSocio(c, m), (m) => quitarMesDeMapa(setMesesOtrosSocios, c.rut, m),
+          () => setMesesOtrosSocios((prev) => ({ ...prev, [c.rut]: [] })),
+        )),
+        ...lineaAbono(true),
+      ],
+    },
+  ].filter((b) => b.lineas.length > 0 && b.monto > 0);
+
+  const abrirRevision = () => {
+    setErrorComprobante('');
+    setCuentasSinComprobante([]);
+    setRevisionAbierta(true);
+  };
+  const agregarComprobantes = (cuenta, archivos) => {
+    setCuentasSinComprobante((prev) => prev.filter((c) => c !== cuenta));
+    setComprobantesPorCuenta((prev) => ({ ...prev, [cuenta]: [...(prev[cuenta] || []), ...archivos] }));
+  };
+  const quitarComprobante = (cuenta, indice) => setComprobantesPorCuenta((prev) => ({
+    ...prev, [cuenta]: (prev[cuenta] || []).filter((_, i) => i !== indice),
+  }));
+
+  const enviarPago = async () => {
+    if (!hayAlgoQuePagar || bloquesPago.length === 0) {
       setErrorComprobante(montoAbonoNum > 0
         ? 'No hay meses disponibles para ese abono: elige otra cuota o "Próximos meses".'
         : 'Marca al menos un mes o escribe un abono para registrar el pago.');
       return;
     }
-
-    if (!archivo) {
-      setErrorComprobante('Debes adjuntar un comprobante (imagen o PDF).');
-      return;
-    }
-
+    // Cada transferencia (una por cuenta) necesita al menos su comprobante.
+    const sinComprobante = bloquesPago.filter((b) => !(comprobantesPorCuenta[b.id] || []).length).map((b) => b.id);
+    setCuentasSinComprobante(sinComprobante);
+    if (sinComprobante.length) return;
     const monto = Number(totalFinalPagar || 0);
     if (!Number.isFinite(monto) || monto <= 0) {
       setErrorComprobante('El monto a transferir debe ser mayor a cero.');
@@ -773,28 +846,28 @@ function PerfilTesoreriaPanel({
       setSubiendoComprobante(true);
       setErrorComprobante('');
 
-      // Imagen o PDF se suben como archivo (antes el PDF iba como base64
-      // dentro del pago: inflaba la BD, la auditoría y el Sheet). El backend
-      // fija el nombre (RUT + sufijo aleatorio), el 'nombre' es solo referencia.
-      const formData = new FormData();
-      // eslint-disable-next-line react-hooks/purity -- dentro del manejador de subida, no del render
-      formData.append('nombre', `comprobante-${rutPupiloActivo || Date.now()}`);
-      formData.append('tipo', 'comprobante');
-      formData.append('archivo', archivo);
-      const uploadRes = await api.assetsAPI.uploadLogo(formData);
-      const comprobanteUrl = uploadRes?.url || '';
-      if (!comprobanteUrl) throw new Error('No se pudo subir el comprobante. Intenta de nuevo.');
+      // Imagen o PDF se suben como archivo; el backend fija el nombre (RUT +
+      // sufijo aleatorio). Cada cuenta guarda sus propios comprobantes.
+      const urlsPorCuenta = {};
+      for (const bloque of bloquesPago) {
+        urlsPorCuenta[bloque.id] = [];
+        for (const archivo of comprobantesPorCuenta[bloque.id]) {
+          const formData = new FormData();
+          formData.append('nombre', 'comprobante');
+          formData.append('tipo', 'comprobante');
+          formData.append('archivo', archivo);
+          const uploadRes = await api.assetsAPI.uploadLogo(formData);
+          if (!uploadRes?.url) throw new Error('No se pudo subir el comprobante. Intenta de nuevo.');
+          urlsPorCuenta[bloque.id].push(uploadRes.url);
+        }
+      }
 
       const payloadBase = {
         rut_pagos: cuentaActual?.rut || '',
         correo_apoderado: cuentaActual?.correo || pupiloActivo?.correo_apoderado || '',
         cantidad_meses_pagados: 1,
-        comprobante_url: comprobanteUrl,
       };
 
-      // Reparto parejo del abono entre TODOS los meses seleccionados de ambas
-      // grillas y de todos los pupilos (misma regla de reparto que ya existía
-      // para un solo set de meses).
       // Cada mes seleccionado se paga por su SALDO (cuota del mes menos lo ya
       // abonado). En "Abono parcial" el monto completa los meses en orden, el
       // más antiguo primero (antes se repartía en partes iguales, dejando
@@ -805,7 +878,7 @@ function PerfilTesoreriaPanel({
           clave: `mat-${m.rut}`, mesNumero: 1, orden: i, concepto: 'Matrícula', rutJugador: m.rut, faltante: m.faltante,
         })),
         // La cuota de socio es de la CUENTA, no del hijo: sin rut_jugador.
-        ...mesesSocioSeleccionados.map((mesNumero) => ({
+        ...(esSocio ? mesesSocioSeleccionados : []).map((mesNumero) => ({
           clave: `socio-${mesNumero}`, mesNumero, orden: mesNumero * 10, concepto: 'Mensualidad Socio', rutJugador: null,
           faltante: resumenMesSocio(mesNumero).faltante,
         })),
@@ -833,6 +906,7 @@ function PerfilTesoreriaPanel({
         const montoItem = montosPorClave.get(item.clave) || 0;
         if (montoItem <= 0) continue; // un pago de $0 significaría "mes eximido"
         const mesTexto = String(mesesBase[item.mesNumero - 1] || '').toLowerCase();
+        const urls = urlsPorCuenta[item.concepto === 'Mensualidad Socio' ? 'socios' : 'deportistas'] || [];
         const pagoCreado = await api.pagosMensualidadesAPI.create({
           ...payloadBase,
           ...(item.rutPagos ? { rut_pagos: item.rutPagos, correo_apoderado: item.correo || payloadBase.correo_apoderado } : {}),
@@ -840,16 +914,27 @@ function PerfilTesoreriaPanel({
           concepto_pago: item.concepto,
           meses_correspondientes: `${mesTexto}-${item.anio || anioObjetivo}`,
           monto_total_pagado: montoItem,
+          comprobante_url: urls[0] || '',
+          comprobantes_adicionales: urls.slice(1),
         });
         pagosCreados.push(pagoCreado);
       }
 
-      setComprobanteSubido(true);
-      setMatriculasSeleccionadas([]);
       setPagosPendientesAdmin((prev) => [
         ...(Array.isArray(prev) ? prev : []),
         ...pagosCreados.filter(Boolean),
       ]);
+      // Sin esto los meses recién enviados seguían "adeudados" hasta la próxima
+      // carga y "Pagar todo" los volvía a marcar (pago duplicado).
+      await Promise.resolve(onPagosEnviados?.()).catch(() => {});
+      setResumenEnvio(bloquesPago.map((b) => ({
+        id: b.id, nombre: b.nombre, monto: b.monto, comprobantes: comprobantesPorCuenta[b.id].length,
+        lineas: b.lineas.map((l) => ({ clave: l.clave, titulo: l.titulo, detalle: l.detalle, monto: l.monto, meses: (l.meses || []).map((m) => m.etiqueta) })),
+      })));
+      setComprobanteSubido(true);
+      setRevisionAbierta(false);
+      setComprobantesPorCuenta({});
+      setMatriculasSeleccionadas([]);
     } catch (error) {
       setErrorComprobante(error.message || 'No se pudo enviar el comprobante.');
     } finally {
@@ -882,14 +967,15 @@ function PerfilTesoreriaPanel({
     : 'Estás al día';
 
   const irASubirComprobante = () => {
-    if (totalMesesSeleccionados === 0) {
-      if (totalAdeudado > 0) marcarTodoAdeudado();
-      else showToast({ message: 'Estás al día. Toca los meses que quieras adelantar y luego adjunta el comprobante.', type: 'info' });
-    }
     setContableAbierto(true);
-    setTimeout(() => {
-      (document.getElementById('mc-comprobante') || document.querySelector('.panel-contable'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 350);
+    if (!hayAlgoQuePagar) {
+      if (totalAdeudado === 0) {
+        showToast({ message: 'Estás al día. Toca los meses que quieras adelantar y luego adjunta el comprobante.', type: 'info' });
+        return;
+      }
+      marcarTodoAdeudado();
+    }
+    abrirRevision();
   };
 
   return (
@@ -1137,7 +1223,7 @@ function PerfilTesoreriaPanel({
 
       {!comprobanteSubido && (
         <button type="button" className="btn-pago-cta" style={{ width: '100%', marginBottom: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }} onClick={marcarTodoAdeudado}>
-          <Check size={18} /> Pagar todo lo adeudado junto{pupilosActivos.length > 1 || esSocio || otrosSocios.length > 0 ? ' (todos los deportistas y cuota de socio)' : ''}
+          <Check size={18} /> Pagar todo lo adeudado junto{pupilosActivos.length > 1 || esSocio || otrosSocios.length > 0 ? ` (todos los deportistas y ${(esSocio ? 1 : 0) + otrosSocios.length > 1 ? 'las cuotas' : 'cuota'} de socio)` : ''}
         </button>
       )}
 
@@ -1315,9 +1401,9 @@ function PerfilTesoreriaPanel({
                   Detalle por deportista
                 </span>
                 {pupilosActivos.map((pupilo) => {
-                  const mesesPupilo = (mesesSeleccionados[pupilo.rut] || []).sort((a, b) => a - b);
+                  const mesesPupilo = [...(mesesSeleccionados[pupilo.rut] || [])].sort((a, b) => a - b);
                   if (mesesPupilo.length === 0) return null;
-                  const subtotal = obtenerCuotaMensualPupilo(pupilo) * mesesPupilo.length;
+                  const subtotal = mesesPupilo.reduce((suma, m) => suma + resumenMesPupilo(pupilo, m).faltante, 0);
                   return (
                     <div key={`detalle-${pupilo.rut}`} style={{ fontSize: '12px', display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
                       <span>
@@ -1416,57 +1502,29 @@ function PerfilTesoreriaPanel({
               <CuentaTransferencia cuenta={CUENTA_SOCIOS} monto={totalSocioSeleccionado + abonoSocio} />
             )}
             <div id="mc-comprobante" style={{ marginTop: '10px', border: '1px solid rgba(0,122,255,0.2)', borderRadius: 'var(--radius-md)', padding: '12px', background: 'linear-gradient(180deg, rgba(0,122,255,0.07), rgba(0,122,255,0.02))' }}>
-              {/* Un solo botón: al tocarlo abre el selector nativo de archivos
-                  (galería/cámara/PDF), y apenas se elige uno se envía solo —
-                  sin un segundo click de "enviar" aparte. El <input> real
-                  queda oculto, el botón grande es lo único que se toca. */}
-              <input
-                ref={inputComprobanteRef}
-                type="file"
-                accept="image/png,image/jpeg,image/jpg,image/webp,application/pdf"
-                style={{ display: 'none' }}
-                onChange={(e) => {
-                  const archivo = e.target.files?.[0] || null;
-                  setArchivoComprobante(archivo);
-                  if (archivo) void enviarComprobantePago(archivo);
-                  e.target.value = '';
-                }}
-              />
-
-              {archivoComprobante && subiendoComprobante && (
-                <span style={{ display: 'block', marginBottom: '8px', fontSize: 'var(--texto-min)', color: 'var(--azul-electrico)', fontWeight: '700' }}>
-                  Enviando: {archivoComprobante.name}
-                </span>
-              )}
-
-              {errorComprobante && (
-                <div style={{ marginBottom: '10px', fontSize: '12px', color: 'var(--rojo-alerta)', fontWeight: '700' }}>
-                  {errorComprobante}
-                </div>
-              )}
-
               <button
+                type="button"
                 className="btn-pago-cta"
                 style={{
                   width: '100%',
                   border: 'none',
-                  cursor: subiendoComprobante ? 'wait' : (!hayAlgoQuePagar ? 'not-allowed' : 'pointer'),
+                  cursor: !hayAlgoQuePagar ? 'not-allowed' : 'pointer',
                   // Deshabilitado sin meses elegidos: antes se veía igual de activo.
-                  opacity: subiendoComprobante ? 0.8 : (!hayAlgoQuePagar ? 0.45 : 1),
+                  opacity: !hayAlgoQuePagar ? 0.45 : 1,
                   filter: !hayAlgoQuePagar ? 'grayscale(0.6)' : 'none',
                   transition: 'opacity 0.2s ease, filter 0.2s ease',
                   padding: '14px 16px',
                   borderRadius: 'var(--radius-md)',
                 }}
-                onClick={() => inputComprobanteRef.current?.click()}
-                disabled={subiendoComprobante || !hayAlgoQuePagar}
+                onClick={abrirRevision}
+                disabled={!hayAlgoQuePagar}
               >
                 <Camera size={24} color="var(--gris-secundario)" strokeWidth={1.5} />
                 <div>
-                  <strong style={{ display: 'block', fontSize: '14px' }}>{subiendoComprobante ? 'Enviando comprobante...' : 'Adjuntar y Enviar Comprobante'}</strong>
+                  <strong style={{ display: 'block', fontSize: '14px' }}>Revisar y adjuntar comprobantes</strong>
                   <span style={{ fontSize: 'var(--texto-min)', opacity: 0.8 }}>{!hayAlgoQuePagar
                     ? 'Primero toca los meses que vas a pagar o escribe un abono.'
-                    : 'JPG, PNG, WEBP o PDF · Tesorería validará y marcará en verde los meses aprobados.'}</span>
+                    : 'Revisas los meses y adjuntas un comprobante por cada transferencia (foto o PDF).'}</span>
                 </div>
               </button>
             </div>
@@ -1477,8 +1535,21 @@ function PerfilTesoreriaPanel({
           <div className="fade-in text-center py-20 mt-20 review-card">
             <Clock size={40} color="var(--gris-secundario)" strokeWidth={1.5} style={{ margin: '0 auto' }} />
             <h3 style={{ color: '#FF9500', margin: '15px 0 10px 0', fontSize: '20px', fontWeight: '900' }}>Pago en Revisión</h3>
-            <p style={{ fontSize: '14px', margin: 0, color: 'var(--texto-secundario)', lineHeight: '1.5' }}>Tesorería ha recibido tu comprobante. Será validado a la brevedad y recibirás una notificación.</p>
-            <button className="btn-secondary mt-20" style={{ color: '#FF9500', background: 'rgba(255,149,0,0.1)' }} onClick={() => { setComprobanteSubido(false); setMesesSeleccionados({}); setMesesSocioSeleccionados([]); setMesesOtrosSocios({}); setMontoAbono(''); setArchivoComprobante(null); setErrorComprobante(''); }}>
+            <p style={{ fontSize: '14px', margin: 0, color: 'var(--texto-secundario)', lineHeight: '1.5' }}>{(resumenEnvio || []).reduce((n, b) => n + b.comprobantes, 0) > 1 ? 'Tesorería ha recibido tus comprobantes. Serán validados' : 'Tesorería ha recibido tu comprobante. Será validado'} a la brevedad y recibirás una notificación.</p>
+            {resumenEnvio && (
+              <div className="rev-enviado" aria-label="Lo que informaste">
+                <span className="rev-enviado-titulo">Informaste</span>
+                {resumenEnvio.map((b) => (
+                  <div key={b.id} className="rev-enviado-cuenta">
+                    {b.lineas.map((l) => (
+                      <p key={l.clave}><span>{l.titulo}{l.detalle ? ` · ${l.detalle}` : ''}{l.meses.length ? ` · ${l.meses.join(', ')}` : ''}</span><strong>${l.monto.toLocaleString('es-CL')}</strong></p>
+                    ))}
+                    <small>Cuenta {b.nombre} · {b.comprobantes} {b.comprobantes === 1 ? 'comprobante' : 'comprobantes'}</small>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button className="btn-secondary mt-20" style={{ color: '#FF9500', background: 'rgba(255,149,0,0.1)' }} onClick={() => { setComprobanteSubido(false); setMesesSeleccionados({}); setMesesSocioSeleccionados([]); setMesesOtrosSocios({}); setMontoAbono(''); setComprobantesPorCuenta({}); setResumenEnvio(null); setErrorComprobante(''); }}>
               Entendido, volver
             </button>
           </div>
@@ -1583,13 +1654,27 @@ function PerfilTesoreriaPanel({
             type="button"
             className="barra-pago-cta"
             disabled={subiendoComprobante}
-            onClick={() => inputComprobanteRef.current?.click()}
+            onClick={abrirRevision}
           >
             <Camera size={18} aria-hidden="true" />
-            {subiendoComprobante ? 'Enviando…' : 'Enviar comprobante'}
+            {subiendoComprobante ? 'Enviando…' : 'Revisar y enviar'}
           </button>
         </div>,
         document.body
+      )}
+
+      {revisionAbierta && !comprobanteSubido && bloquesPago.length > 0 && (
+        <RevisionPago
+          bloques={bloquesPago}
+          comprobantes={comprobantesPorCuenta}
+          cuentasSinComprobante={cuentasSinComprobante}
+          error={errorComprobante}
+          enviando={subiendoComprobante}
+          onAgregar={agregarComprobantes}
+          onQuitarComprobante={quitarComprobante}
+          onEnviar={enviarPago}
+          onCerrar={() => setRevisionAbierta(false)}
+        />
       )}
     </div>
   );

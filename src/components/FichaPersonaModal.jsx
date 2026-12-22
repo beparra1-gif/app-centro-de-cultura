@@ -11,6 +11,7 @@ import { normalizarRol } from '../security/accessControl';
 import { hermanosDe, normGrupoFamiliar } from '../utils/hermanos';
 import { cambioDeEstado, estaActivo } from '../utils/estadoActivo';
 import { hoyLocalISO } from '../utils/fechas';
+import { absolutizarLogoUrl } from '../utils/logoResolver';
 
 // Usuarios y Cuentas → "Ver ficha": ventana con todo lo de una persona
 // (deportista o cuenta): datos, vínculo apoderado ↔ pupilos (navegable) y
@@ -86,7 +87,10 @@ function TablaPagos({ pagos, puedeBorrar = false, onBorrar }) {
               <td><span className={`fp-estado fp-estado-${String(p.estado_pago || '').toLowerCase()}`}>{String(p.estado_pago || '').toLowerCase()}</span></td>
               <td className="fp-notas">
                 {p.notas_tesoreria || ''}
-                {p.comprobante_url && <> <a href={p.comprobante_url} target="_blank" rel="noreferrer">comprobante <ExternalLink size={11} /></a></>}
+                {/* URL del backend (no del frontend) y todos los comprobantes del pago. */}
+                {[p.comprobante_url, ...(Array.isArray(p.comprobantes_adicionales) ? p.comprobantes_adicionales : [])].filter(Boolean).map((url, i, todos) => (
+                  <span key={url}> <a href={absolutizarLogoUrl(url)} target="_blank" rel="noreferrer">comprobante{todos.length > 1 ? ` ${i + 1}` : ''} <ExternalLink size={11} /></a></span>
+                ))}
               </td>
               {puedeBorrar && (
                 <td>

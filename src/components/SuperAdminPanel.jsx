@@ -97,6 +97,8 @@ import { describirAudiencia } from '../utils/audienciaPartido';
 // .../api/api/logo-assets/... → 404). absolutizarLogoUrl (ya usado por
 // LogoAvatar) hace exactamente eso.
 const resolverUrlComprobante = (url = '') => absolutizarLogoUrl(url);
+// El principal y, si la transferencia fue en varias partes, los adicionales.
+const comprobantesDePago = (pago = {}) => [pago.comprobante_url, ...(Array.isArray(pago.comprobantes_adicionales) ? pago.comprobantes_adicionales : [])].filter(Boolean);
 
 const MESES_ABREV_RECAUDACION = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const NOMBRES_MESES_RECAUDACION = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
@@ -543,6 +545,7 @@ function SuperAdminPanel({
   const [torneosDisponibles, setTorneosDisponibles] = useState([]);
   const [comprobanteEnVista, setComprobanteEnVista] = useState(null); // { url, esImagen } | null
   const [zoomComprobante, setZoomComprobante] = useState(1);
+  const [validandoEnvio, setValidandoEnvio] = useState(null);
   useModalAccesible(Boolean(comprobanteEnVista), () => setComprobanteEnVista(null));
 
   // Categorías disponibles según rama (catálogo compartido, ver src/utils/categoriasDeportivas.js)
@@ -1073,6 +1076,53 @@ function SuperAdminPanel({
     }),
     [pagosPendientesAdmin]
   );
+
+  // Un envío = los meses que comparten comprobante (una transferencia): antes
+  // Tesorería los aprobaba de a uno. Sin comprobante, cada pago va solo.
+  const nombreCuentaPorRut = useMemo(() => new Map((cuentasAdmin || []).map((c) => [
+    normalizarRutTesoreria(c.rut), `${c.nombres || ''} ${c.apellido_paterno || ''}`.trim(),
+  ])), [cuentasAdmin]);
+  const enviosPendientes = useMemo(() => {
+    const grupos = new Map();
+    for (const pago of pagosPendientesReales) {
+      const clave = pago.comprobante_url || `pago-${pago.id}`;
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      grupos.get(clave).push(pago);
+    }
+    return [...grupos].map(([clave, pagos]) => ({
+      clave,
+      pagos: [...pagos].sort((a, b) => a.id - b.id),
+      total: pagos.reduce((suma, p) => suma + Number(p.monto_total_pagado || 0), 0),
+    }));
+  }, [pagosPendientesReales]);
+  const etiquetaPagoEnvio = (pago) => (String(pago.concepto_pago || '').trim().toLowerCase().startsWith('mensualidad socio')
+    ? `Cuota de socio · ${nombreCuentaPorRut.get(normalizarRutTesoreria(pago.rut_pagos)) || pago.rut_pagos || ''}`
+    : `${`${pago.nombres || ''} ${pago.apellido_paterno || ''}`.trim() || 'Deportista'} · ${pago.concepto_pago || 'Mensualidad'}`);
+  const validarEnvio = async (envio, estado, pagos = envio.pagos) => {
+    if (estado === 'rechazado' && pagos.length > 1) {
+      const confirmado = await confirmAction({
+        title: 'Rechazar comprobante',
+        message: `Se rechazarán los ${pagos.length} pagos de este comprobante y la familia recibirá un aviso.`,
+        confirmText: 'Rechazar todo',
+        danger: true,
+      });
+      if (!confirmado) return;
+    }
+    setValidandoEnvio(envio.clave);
+    try {
+      const r = await api.pagosMensualidadesAPI.validarLote(pagos.map((p) => p.id), estado);
+      if (typeof recargarPagosMensualidades === 'function') await recargarPagosMensualidades();
+      const hechos = Number(r?.actualizados || 0);
+      const palabra = estado === 'aprobado' ? 'aprobado' : 'rechazado';
+      const resultado = hechos === 1 ? `Pago ${palabra} correctamente.` : `${hechos} pagos ${palabra}s.`;
+      const yaValidados = hechos < pagos.length ? ` ${pagos.length - hechos} ya estaban validados.` : '';
+      showToast({ message: resultado + yaValidados, type: hechos ? 'success' : 'info' });
+    } catch (error) {
+      showToast({ message: error.message || 'No se pudo validar el pago.', type: 'error' });
+    } finally {
+      setValidandoEnvio(null);
+    }
+  };
 
   const pagosMigradosPendientes = useMemo(
     () => (pagosPendientesAdmin || []).filter((p) => {
@@ -3717,72 +3767,94 @@ function SuperAdminPanel({
           {pagosPendientesReales.length === 0
             ? <p className="text-muted text-center italic mt-20" style={{ marginBottom: '24px' }}>Sin comprobantes pendientes.</p>
             : null}
-          {pagosPendientesReales.map((pago) => (
-            <div key={pago.id} className="card" style={{ borderLeft: '4px solid var(--azul-electrico)', marginBottom: '10px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          {enviosPendientes.map((envio) => {
+            const uno = envio.pagos.length === 1;
+            const ocupado = validandoEnvio === envio.clave;
+            const quienPaga = nombreCuentaPorRut.get(normalizarRutTesoreria(envio.pagos[0].rut_pagos))
+              || `${envio.pagos[0].nombres || ''} ${envio.pagos[0].apellido_paterno || ''}`.trim()
+              || `Pago #${envio.pagos[0].id}`;
+            return (
+            <div key={envio.clave} className="card validar-envio" style={{ borderLeft: '4px solid var(--azul-electrico)', marginBottom: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
                 <div>
-                  <h4 style={{ margin: 0, color: 'var(--texto-heading)', fontSize: '16px' }}>
-                    {`${pago.nombres || 'Jugador'} ${pago.apellido_paterno || ''}`.trim() || `Pago #${pago.id}`}
-                  </h4>
-                  <span style={{ fontSize: '11px', color: 'var(--texto-secundario)' }}>
-                    ID pago: #{pago.id} · RUT: {pago.rut_jugador || 'N/A'}
+                  <h4 style={{ margin: 0, color: 'var(--texto-heading)', fontSize: '16px' }}>{quienPaga}</h4>
+                  <span style={{ fontSize: '12px', color: 'var(--texto-secundario)' }}>
+                    {uno ? `ID pago: #${envio.pagos[0].id}` : `${envio.pagos.length} pagos con el mismo comprobante`}
+                    {envio.pagos[0].rut_pagos ? ` · RUT ${envio.pagos[0].rut_pagos}` : ''}
                   </span>
                 </div>
                 <span style={{ fontWeight: '900', fontSize: '20px', color: 'var(--azul-electrico)' }}>
-                  ${Number(pago.monto_total_pagado || 0).toLocaleString('es-CL')}
+                  ${envio.total.toLocaleString('es-CL')}
                 </span>
               </div>
-              <p style={{ fontSize: '13px', margin: '15px 0', color: 'var(--texto-principal)' }}>
-                <strong>Detalle:</strong> {pago.concepto_pago || 'Mensualidad'} · {pago.meses_correspondientes || 'Sin meses indicados'}
-              </p>
-              {pago.comprobante_url ? (
-                (() => {
-                  const urlComprobante = resolverUrlComprobante(pago.comprobante_url);
-                  const esImagen = esComprobanteImagen(pago.comprobante_url);
-                  return esImagen ? (
-                    <button
-                      type="button"
-                      onClick={() => { setZoomComprobante(1); setComprobanteEnVista({ url: urlComprobante, esImagen: true }); }}
-                      className="mb-15"
-                      style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: 'rgba(0,122,255,0.05)', border: '1px solid rgba(0,122,255,0.2)', borderRadius: 'var(--radius-md)', cursor: 'pointer', width: '100%', textAlign: 'left' }}
-                    >
-                      <img src={urlComprobante} alt="Comprobante de pago" style={{ width: '64px', height: '64px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(0,122,255,0.2)' }} />
-                      <span style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--azul-electrico)' }}>Ver comprobante completo</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => { setZoomComprobante(1); setComprobanteEnVista({ url: urlComprobante, esImagen: false }); }}
-                      className="foto-upload-box mb-15"
-                      style={{ padding: '15px', background: 'rgba(0,122,255,0.05)', borderColor: 'rgba(0,122,255,0.2)', cursor: 'pointer', width: '100%' }}
-                    >
-                      <FileText size={24} color="var(--azul-electrico)" />
-                      <span style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--azul-electrico)' }}>Ver comprobante (PDF)</span>
-                    </button>
-                  );
-                })()
-              ) : (
+              <ul className="validar-envio-lista" aria-label={`Pagos de ${quienPaga}`}>
+                {envio.pagos.map((pago) => (
+                  <li key={pago.id}>
+                    <span>{etiquetaPagoEnvio(pago)} · {pago.meses_correspondientes || 'Sin meses indicados'}</span>
+                    <strong>${Number(pago.monto_total_pagado || 0).toLocaleString('es-CL')}</strong>
+                    {!uno && (
+                      <button type="button" onClick={() => validarEnvio(envio, 'rechazado', [pago])} disabled={ocupado}
+                        aria-label={`Rechazar solo ${etiquetaPagoEnvio(pago)} · ${pago.meses_correspondientes || ''}`}>
+                        Rechazar
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {comprobantesDePago(envio.pagos[0]).length > 0 ? comprobantesDePago(envio.pagos[0]).map((url, i, todos) => {
+                // Una transferencia en varias partes trae más de un comprobante.
+                const urlComprobante = resolverUrlComprobante(url);
+                const texto = todos.length > 1 ? `Comprobante ${i + 1} de ${todos.length}` : 'Ver comprobante completo';
+                return esComprobanteImagen(url) ? (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => { setZoomComprobante(1); setComprobanteEnVista({ url: urlComprobante, esImagen: true }); }}
+                    className="mb-15"
+                    style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px', background: 'rgba(0,122,255,0.05)', border: '1px solid rgba(0,122,255,0.2)', borderRadius: 'var(--radius-md)', cursor: 'pointer', width: '100%', textAlign: 'left' }}
+                  >
+                    <img src={urlComprobante} alt={`Comprobante de pago${todos.length > 1 ? ` ${i + 1}` : ''}`} style={{ width: '64px', height: '64px', objectFit: 'cover', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(0,122,255,0.2)' }} />
+                    <span style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--azul-electrico)' }}>{texto}</span>
+                  </button>
+                ) : (
+                  <button
+                    key={url}
+                    type="button"
+                    onClick={() => { setZoomComprobante(1); setComprobanteEnVista({ url: urlComprobante, esImagen: false }); }}
+                    className="foto-upload-box mb-15"
+                    style={{ padding: '15px', background: 'rgba(0,122,255,0.05)', borderColor: 'rgba(0,122,255,0.2)', cursor: 'pointer', width: '100%' }}
+                  >
+                    <FileText size={24} color="var(--azul-electrico)" />
+                    <span style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--azul-electrico)' }}>{todos.length > 1 ? `${texto} (PDF)` : 'Ver comprobante (PDF)'}</span>
+                  </button>
+                );
+              }) : (
                 <div className="foto-upload-box mb-15" style={{ padding: '15px', background: 'rgba(255,59,48,0.05)', borderColor: 'rgba(255,59,48,0.2)' }}>
                   <FileText size={24} color="var(--rojo-alerta)" />
                   <span style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--rojo-alerta)' }}>Sin comprobante adjunto</span>
                 </div>
               )}
-              <div style={{ display: 'flex', gap: '10px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
                 <button
-                  style={{ flex: 1, padding: '12px', background: 'var(--verde-victoria)', color: 'white', border: 'none', borderRadius: 'var(--radius-sm)', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
-                  onClick={async () => { await validarPagoMensualidad(pago.id, 'aprobado'); showToast({ message: 'Pago aprobado correctamente.', type: 'success' }); }}
+                  type="button"
+                  disabled={ocupado}
+                  style={{ flex: '1 1 160px', padding: '12px', background: 'var(--verde-victoria)', color: 'white', border: 'none', borderRadius: 'var(--radius-sm)', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                  onClick={() => validarEnvio(envio, 'aprobado')}
                 >
-                  <CheckSquare size={16} /> Aprobar
+                  <CheckSquare size={16} /> {uno ? 'Aprobar' : `Aprobar los ${envio.pagos.length}`}
                 </button>
                 <button
-                  style={{ flex: 1, padding: '12px', background: 'var(--rojo-alerta)', color: 'white', border: 'none', borderRadius: 'var(--radius-sm)', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
-                  onClick={async () => { await validarPagoMensualidad(pago.id, 'rechazado'); showToast({ message: 'Pago rechazado correctamente.', type: 'success' }); }}
+                  type="button"
+                  disabled={ocupado}
+                  style={{ flex: '1 1 160px', padding: '12px', background: 'var(--rojo-alerta)', color: 'white', border: 'none', borderRadius: 'var(--radius-sm)', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                  onClick={() => validarEnvio(envio, 'rechazado')}
                 >
-                  <XSquare size={16} /> Rechazar
+                  <XSquare size={16} /> {uno ? 'Rechazar' : 'Rechazar todo'}
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
 
           {/* Pagos migrados pendientes de revisión */}
           <div style={{ borderTop: '1px dashed rgba(0,0,0,0.12)', paddingTop: '16px', marginTop: '8px' }}>
@@ -3793,7 +3865,7 @@ function SuperAdminPanel({
                   Pagos migrados pendientes de revisión ({pagosMigradosPendientes.length})
                 </h4>
                 <p style={{ fontSize: '12px', color: 'var(--texto-secundario)', margin: 0 }}>
-                  Estos registros vienen de la hoja de migración. Puedes editarlos, aprobarlos o rechazarlos.
+                  Estos registros vienen de la hoja de migración. Puedes editarlos, aprobarlos o rechazarlos; al validarlos no se avisa a la familia.
                 </p>
               </div>
               <button
@@ -3828,10 +3900,12 @@ function SuperAdminPanel({
             {pagosMigradosPendientes.length > 0 && (
               <>
                 {(() => {
-                  const inicio = (paginaPagosMigrados - 1) * itemsPorPaginaPagos;
+                  const totalPaginas = Math.ceil(pagosMigradosPendientes.length / itemsPorPaginaPagos);
+                  // Al aprobar entera la última página, se vuelve a una que exista (antes quedaba vacía).
+                  const pagina = Math.min(paginaPagosMigrados, totalPaginas);
+                  const inicio = (pagina - 1) * itemsPorPaginaPagos;
                   const fin = inicio + itemsPorPaginaPagos;
                   const pagosPaginados = pagosMigradosPendientes.slice(inicio, fin);
-                  const totalPaginas = Math.ceil(pagosMigradosPendientes.length / itemsPorPaginaPagos);
 
                   return (
                     <>
@@ -3889,18 +3963,38 @@ function SuperAdminPanel({
                         );
                       })}
 
+                      {pagosPaginados.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={validandoEnvio === 'migrados'}
+                          style={{ width: '100%', marginTop: '4px', padding: '12px', background: 'var(--verde-victoria)', color: 'white', border: 'none', borderRadius: 'var(--radius-sm)', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '5px' }}
+                          onClick={async () => {
+                            // Antes se aprobaban de a uno: los que no correspondan se rechazan primero en su fila.
+                            const total = pagosPaginados.reduce((suma, p) => suma + Number(p.monto_total_pagado || 0), 0);
+                            const confirmado = await confirmAction({
+                              title: 'Aprobar pagos migrados',
+                              message: `Se aprobarán los ${pagosPaginados.length} pagos de esta página ($${total.toLocaleString('es-CL')}). Son registros antiguos: no se avisa a las familias.`,
+                              confirmText: `Aprobar los ${pagosPaginados.length}`,
+                            });
+                            if (confirmado) await validarEnvio({ clave: 'migrados', pagos: pagosPaginados }, 'aprobado');
+                          }}
+                        >
+                          <CheckSquare size={16} /> Aprobar los {pagosPaginados.length} de esta página
+                        </button>
+                      )}
+
                       {totalPaginas > 1 && (
                         <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', marginTop: '16px', padding: '12px', background: 'var(--gris-fondo)', borderRadius: 'var(--radius-sm)' }}>
                           <button
-                            onClick={() => setPaginaPagosMigrados(Math.max(1, paginaPagosMigrados - 1))}
-                            disabled={paginaPagosMigrados === 1}
+                            onClick={() => setPaginaPagosMigrados(Math.max(1, pagina - 1))}
+                            disabled={pagina === 1}
                             style={{
                               padding: '6px 10px',
-                              background: paginaPagosMigrados === 1 ? 'var(--gris-deshabilitado)' : 'var(--azul-electrico)',
+                              background: pagina === 1 ? 'var(--gris-deshabilitado)' : 'var(--azul-electrico)',
                               color: 'white',
                               border: 'none',
                               borderRadius: 'var(--radius-sm)',
-                              cursor: paginaPagosMigrados === 1 ? 'not-allowed' : 'pointer',
+                              cursor: pagina === 1 ? 'not-allowed' : 'pointer',
                               fontSize: '12px',
                               fontWeight: '600'
                             }}
@@ -3908,18 +4002,18 @@ function SuperAdminPanel({
                             ← Anterior
                           </button>
                           <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--texto-principal)' }}>
-                            Página {paginaPagosMigrados} de {totalPaginas}
+                            Página {pagina} de {totalPaginas}
                           </span>
                           <button
-                            onClick={() => setPaginaPagosMigrados(Math.min(totalPaginas, paginaPagosMigrados + 1))}
-                            disabled={paginaPagosMigrados === totalPaginas}
+                            onClick={() => setPaginaPagosMigrados(Math.min(totalPaginas, pagina + 1))}
+                            disabled={pagina === totalPaginas}
                             style={{
                               padding: '6px 10px',
-                              background: paginaPagosMigrados === totalPaginas ? 'var(--gris-deshabilitado)' : 'var(--azul-electrico)',
+                              background: pagina === totalPaginas ? 'var(--gris-deshabilitado)' : 'var(--azul-electrico)',
                               color: 'white',
                               border: 'none',
                               borderRadius: 'var(--radius-sm)',
-                              cursor: paginaPagosMigrados === totalPaginas ? 'not-allowed' : 'pointer',
+                              cursor: pagina === totalPaginas ? 'not-allowed' : 'pointer',
                               fontSize: '12px',
                               fontWeight: '600'
                             }}
@@ -4213,6 +4307,7 @@ function SuperAdminPanel({
             comprobanteSubido={comprobanteSubidoTesoreria}
             setComprobanteSubido={setComprobanteSubidoTesoreria}
             setPagosPendientesAdmin={setPagosPendientesAdmin}
+            onPagosEnviados={typeof recargarPagosMensualidades === 'function' ? recargarPagosMensualidades : undefined}
             pagoViewMode={pagoViewModeTesoreria}
             setPageViewMode={setPagoViewModeTesoreria}
             utmVigente={utmVigente}

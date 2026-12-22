@@ -4,7 +4,7 @@
 // 2) el admin los ve en Tesorería → "Comprobantes enviados" y los aprueba;
 // 3) el apoderado vuelve a entrar y ve Ene/Feb como pagados y la deuda baja.
 import { test, expect } from '@playwright/test';
-import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, pesosCL, textoMesesAdeudados } from './fixtures/cuentasPrueba.js';
+import { CUENTAS, JUGADORES, crearPool, crearDatosPrueba, limpiarDatosPrueba, iniciarSesion, abrirMiCuenta, MESES_VENCIDOS, pesosCL, textoMesesAdeudados, enviarComprobantes } from './fixtures/cuentasPrueba.js';
 
 const pool = crearPool();
 // PNG 1x1 válido.
@@ -40,8 +40,7 @@ test('apoderado informa pago de Ene+Feb con comprobante', async ({ page }, testI
   await expect(grilla.locator('.mes-box.mes-actual')).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('1-seleccion.png'), fullPage: true });
 
-  await page.locator('input[type="file"]').last().setInputFiles({ name: 'comprobante.png', mimeType: 'image/png', buffer: PNG });
-  await expect(page.getByText(/ha recibido tu comprobante/i)).toBeVisible({ timeout: 15000 });
+  await enviarComprobantes(page, PNG);
 
   const pagos = await pagosDelPupilo();
   expect(pagos.map((p) => p.meses_correspondientes)).toEqual(['ene-2026', 'feb-2026']);
@@ -68,12 +67,11 @@ test('admin aprueba los comprobantes en Tesorería', async ({ page }, testInfo) 
   await page.getByRole('tab', { name: /Validar pagos/ }).click();
   await expect(page.getByText(/Comprobantes enviados \(\d+\)/)).toBeVisible({ timeout: 10000 });
 
-  for (let i = 0; i < 2; i++) {
-    const tarjeta = page.locator('.card', { hasText: 'E2E Pupilo' }).first();
-    await expect(tarjeta).toBeVisible({ timeout: 10000 });
-    await tarjeta.getByRole('button', { name: /Aprobar/ }).click();
-    await page.waitForTimeout(1200);
-  }
+  // Ene y Feb van con el mismo comprobante: una sola tarjeta y se aprueban juntos.
+  const tarjeta = page.locator('.validar-envio', { hasText: 'E2E Pupilo' });
+  await expect(tarjeta).toHaveCount(1, { timeout: 10000 });
+  await tarjeta.getByRole('button', { name: 'Aprobar los 2' }).click();
+  await expect(tarjeta).toHaveCount(0, { timeout: 10000 });
   await page.screenshot({ path: testInfo.outputPath('3-admin-aprobado.png'), fullPage: true });
   const pagos = await pagosDelPupilo();
   expect(pagos.map((p) => p.estado_pago)).toEqual(['aprobado', 'aprobado']);

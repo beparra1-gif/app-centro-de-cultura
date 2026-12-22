@@ -403,6 +403,7 @@ const createSchema = async () => {
     console.log('✅ Tabla pagos_mensualidades creada');
 
     await pool.query(`ALTER TABLE pagos_mensualidades ADD COLUMN IF NOT EXISTS rut_pagos VARCHAR(20)`);
+    await pool.query(`ALTER TABLE pagos_mensualidades ADD COLUMN IF NOT EXISTS comprobantes_adicionales JSONB NOT NULL DEFAULT '[]'::jsonb`);
     console.log('✅ Columna rut_pagos verificada en pagos_mensualidades');
 
     // Tabla: convocatorias (Citaciones)

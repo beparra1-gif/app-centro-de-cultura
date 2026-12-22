@@ -22,7 +22,7 @@ test('cuando una familia sube un comprobante, Tesorería recibe un solo aviso', 
   for (const mes of ['enero-2026', 'febrero-2026']) {
     const r = await request.post(`${API}/pagos-mensualidades`, {
       headers: { Authorization: `Bearer ${token}` },
-      data: { rut_jugador: JUGADORES.pupilo.rut, concepto_pago: 'Mensualidad', cantidad_meses_pagados: 1, meses_correspondientes: mes, monto_total_pagado: 30000, comprobante_url: '/c.png' },
+      data: { rut_jugador: JUGADORES.pupilo.rut, concepto_pago: 'Mensualidad', cantidad_meses_pagados: 1, meses_correspondientes: mes, monto_total_pagado: 30000, comprobante_url: '/api/logo-assets/file/comprobante-e2e-aviso.png' },
     });
     expect(r.status()).toBe(200);
   }

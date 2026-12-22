@@ -84,6 +84,9 @@ export const limpiarDatosPrueba = async (pool) => {
   await pool.query('DELETE FROM logo_assets WHERE filename LIKE $1 OR filename LIKE $2', [`comprobante-${prefijo}%`, `perfil-${prefijo}%`]);
   await pool.query(`DELETE FROM codigos_acceso WHERE cuenta_id IN (SELECT id FROM cuentas WHERE rut = ANY($1))`, [ruts]).catch(() => {});
   await pool.query(`DELETE FROM consentimientos_datos WHERE cuenta_id IN (SELECT id FROM cuentas WHERE rut = ANY($1))`, [ruts]).catch(() => {});
+  // Sus avisos llegan también al staff local; los documentos se borran en cascada.
+  await pool.query(`DELETE FROM notificaciones_app WHERE tipo = 'ausencia' AND referencia_id IN (SELECT id FROM ausencias_jugador WHERE rut_jugador = ANY($1))`, [ruts]).catch(() => {});
+  await pool.query('DELETE FROM ausencias_jugador WHERE rut_jugador = ANY($1)', [ruts]).catch(() => {});
   await pool.query('DELETE FROM jugadores WHERE rut_jugador = ANY($1)', [ruts]);
   await pool.query('DELETE FROM cuentas WHERE rut = ANY($1)', [ruts]);
 };
@@ -165,6 +168,21 @@ export const abrirMiCuenta = async (page) => {
   await expect(cabecera).toHaveAttribute('aria-expanded', 'true');
   // Con la suite completa la grilla puede tardar más de 5 s en pintarse.
   await expect(page.locator('button.mes-box').first()).toBeVisible({ timeout: 15000 });
+};
+
+// Abre la revisión del pago, adjunta un comprobante a cada cuenta (deportistas
+// y/o socios) y envía a Tesorería.
+export const enviarComprobantes = async (page, buffer) => {
+  await page.locator('.barra-pago-fija').getByRole('button', { name: 'Revisar y enviar' }).click();
+  const hoja = page.getByRole('dialog', { name: 'Revisa y envía tu pago' });
+  const cuentas = hoja.locator('section.rev-bloque');
+  await expect(cuentas.first()).toBeVisible();
+  const total = await cuentas.count();
+  for (let i = 0; i < total; i += 1) {
+    await cuentas.nth(i).locator('input[type="file"]').setInputFiles({ name: `comprobante-${i + 1}.png`, mimeType: 'image/png', buffer });
+  }
+  await hoja.getByRole('button', { name: 'Enviar a Tesorería' }).click();
+  await expect(page.getByText(/ha recibido tus? comprobantes?/i)).toBeVisible({ timeout: 15000 });
 };
 
 export const abrirCertificados = async (page) => {
